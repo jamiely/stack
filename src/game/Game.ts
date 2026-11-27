@@ -133,7 +133,7 @@ import {
   type YetiPose,
 } from "./logic/yeti";
 import { initializeCloudState, stepCloudState } from "./logic/clouds";
-import { initializeFireworksState, stepFireworksState, type FireworksConfig, type FireworksState } from "./logic/fireworks";
+import { fireworkShellType, initializeFireworksState, stepFireworksState, type FireworksConfig, type FireworksState } from "./logic/fireworks";
 import {
   loadBatModel,
   precompileBatModel,
@@ -657,6 +657,7 @@ export class Game {
   private cloudSimulationSeed = 0;
   private fireworksState: FireworksState | null = null;
   private fireworksSimulationSeed = 0;
+  private fireworksVolleyRemaining = 0;
   private tentacleBurstKeys: string[] = [];
   private remyView: CharacterView | null = null;
   private remyMixer: AnimationMixer | null = null;
@@ -1866,6 +1867,7 @@ export class Game {
     this.activeQualityPreset = toQualityPreset(this.debugConfig.performanceQualityPreset);
     this.cloudState = null;
     this.cloudSimulationSeed = (distractionSeed ^ 0x9e3779b9) >>> 0;
+    this.fireworksVolleyRemaining = 0;
     this.fireworksSimulationSeed = (distractionSeed ^ 0x1f123bb5) >>> 0;
     this.fireworksState = initializeFireworksState({
       seed: this.fireworksSimulationSeed,
@@ -2168,6 +2170,7 @@ export class Game {
       });
       if (this.canForceDistractionChannel("fireworks")) {
         this.forcedDistractionTimers.fireworks = Math.max(this.forcedDistractionTimers.fireworks, 4);
+        this.fireworksVolleyRemaining = 3;
       }
       this.feedbackManager.duckMusic(1.6);
       this.feedbackManager.juice("milestone", (sound) => sound.milestone());
@@ -2229,6 +2232,7 @@ export class Game {
         });
         if (this.canForceDistractionChannel("fireworks")) {
           this.forcedDistractionTimers.fireworks = Math.max(this.forcedDistractionTimers.fireworks, 8);
+          this.fireworksVolleyRemaining = 5;
         }
         this.feedbackManager.playVictoryJingle();
       }
@@ -2735,18 +2739,39 @@ export class Game {
 
     const topSlab = this.landedSlabs[this.landedSlabs.length - 1] ?? this.activeSlab;
     const launchOriginX = topSlab?.position.x ?? 0;
-    const launchOriginY = (topSlab?.position.y ?? 0) + (topSlab?.dimensions.height ?? this.debugConfig.slabHeight) * 0.55;
+    const volley = this.fireworksVolleyRemaining > 0;
+    // Camera-plane bottom edge, not the tower base (which may be hundreds of floors below).
+    const bottom = new Vector3(0, -0.92, 0).unproject(this.camera);
+    const bottomRay = bottom.sub(this.camera.position);
+    const bottomY = this.camera.position.y + bottomRay.y * (((topSlab?.position.z ?? 0) - this.camera.position.z) / bottomRay.z);
+    const launchOriginY = volley ? bottomY : (topSlab?.position.y ?? 0) + (topSlab?.dimensions.height ?? this.debugConfig.slabHeight) * 0.55;
     const launchOriginZ = topSlab?.position.z ?? 0;
 
+    const previous = this.fireworksState;
+    const config = this.buildFireworksSimulationConfig();
+    if (volley) {
+      config.launchIntervalMinSeconds = 0.2;
+      config.launchIntervalMaxSeconds = 0.2;
+      config.shellSpeedMin = 60;
+      config.shellSpeedMax = 60;
+      config.shellGravity = 60;
+    }
     this.fireworksState = stepFireworksState({
-      previousState: this.fireworksState,
-      config: this.buildFireworksSimulationConfig(),
+      previousState: volley ? { ...previous, nextLaunchInSeconds: Math.min(previous.nextLaunchInSeconds, 0.2) } : previous,
+      config,
       deltaSeconds,
       isChannelActive: this.getEffectiveDistractionSnapshot().active.fireworks,
       launchOriginX,
       launchOriginY,
       launchOriginZ,
     });
+    if (this.fireworksState.telemetry.launches > previous.telemetry.launches) {
+      if (volley) this.fireworksVolleyRemaining -= 1;
+      this.feedbackManager.juice("launch", (sound) => sound.launch());
+    }
+    for (const burst of this.fireworksState.telemetry.primaryBurstEvents.slice(previous.telemetry.primaryBursts)) {
+      this.feedbackManager.juice("boom", (sound) => sound.boom(0.16, fireworkShellType(burst.shellId) === "chrysanthemum"));
+    }
   }
 
   private updateDistractionActors(deltaSeconds: number): void {
@@ -3150,6 +3175,9 @@ export class Game {
     }
 
     const nodes: HTMLElement[] = [];
+    const latestBurst = fireworksState.telemetry.primaryBurstEvents.at(-1);
+    const flash = latestBurst ? Math.max(0, 1 - (fireworksState.elapsedSeconds - latestBurst.elapsedSeconds) / 0.16) : 0;
+    this.fireworksActor.style.background = `radial-gradient(ellipse at 50% 40%, rgba(255,235,190,${(flash * 0.22).toFixed(3)}), transparent 75%)`;
 
     fireworksState.shells.forEach((shell) => {
       const node = this.createFireworkEntityNode({
@@ -3171,6 +3199,7 @@ export class Game {
       const shellScale = Math.max(0.5, Math.min(1.3, 0.9 + shell.ageTicks * 0.015));
       node.style.setProperty("--fireworks-scale", shellScale.toFixed(3));
       node.style.setProperty("--fireworks-alpha", "0.92");
+      this.applyFireworkTrail(node, shell, { x: 0, y: shell.vy, z: 0 }, 5);
       nodes.push(node);
     });
 
@@ -3194,11 +3223,22 @@ export class Game {
       const particleScale = particle.stage === "secondary" ? 0.72 : 1;
       node.style.setProperty("--fireworks-scale", particleScale.toFixed(3));
       node.style.setProperty("--fireworks-alpha", Math.max(0, Math.min(1, particle.alpha)).toFixed(3));
+      node.dataset.fireworksType = fireworkShellType(particle.shellId);
+      const type = fireworkShellType(particle.shellId);
+      if (type !== "peony") this.applyFireworkTrail(node, particle, { x: particle.vx, y: particle.vy, z: particle.vz }, type === "willow" ? 8 : 3);
       nodes.push(node);
     });
 
     this.fireworksActor.replaceChildren(...nodes);
     this.fireworksActor.style.opacity = nodes.length > 0 ? "1" : "0";
+  }
+
+  private applyFireworkTrail(node: HTMLElement, position: { x: number; y: number; z: number }, velocity: { x: number; y: number; z: number }, length: number): void {
+    const head = new Vector3(position.x, position.y, position.z).project(this.camera);
+    const tail = new Vector3(position.x - velocity.x * 0.025, position.y - velocity.y * 0.025, position.z - velocity.z * 0.025).project(this.camera);
+    const dx = (tail.x - head.x) * this.container.clientWidth / 2;
+    const dy = (head.y - tail.y) * this.container.clientHeight / 2;
+    node.style.boxShadow = Array.from({ length }, (_, i) => `${(dx * (i + 1)).toFixed(1)}px ${(dy * (i + 1)).toFixed(1)}px ${2 + i}px rgba(255,205,120,${(0.5 * (1 - i / length)).toFixed(2)})`).join(",");
   }
 
   private createFireworkEntityNode({

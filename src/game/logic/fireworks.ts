@@ -46,6 +46,14 @@ const SECONDARY_PARTICLE_DRAG = 0.965;
 const PRIMARY_PARTICLE_GRAVITY_SCALE = 0.55;
 const SECONDARY_PARTICLE_GRAVITY_SCALE = 0.8;
 
+export const FIREWORK_SHELL_TYPES = ["chrysanthemum", "peony", "willow", "crossette", "ring", "heart", "multi-break"] as const;
+export type FireworkShellType = typeof FIREWORK_SHELL_TYPES[number];
+
+/** Cycle the seeded launch sequence without consuming extra random samples. */
+export function fireworkShellType(shellId: string): FireworkShellType {
+  return FIREWORK_SHELL_TYPES[Number(shellId.split("-")[1]) % FIREWORK_SHELL_TYPES.length] ?? "chrysanthemum";
+}
+
 export interface FireworksConfig {
   launchIntervalMinSeconds: number;
   launchIntervalMaxSeconds: number;
@@ -565,13 +573,18 @@ export function stepFireworksState({
     const launchElapsed = launchEvent?.elapsedSeconds ?? currentElapsedSeconds;
     const fireworkAge = currentElapsedSeconds - launchElapsed;
 
-    const gravityScale = particle.stage === "secondary" ? SECONDARY_PARTICLE_GRAVITY_SCALE : PRIMARY_PARTICLE_GRAVITY_SCALE;
+    const type = fireworkShellType(particle.shellId);
+    const gravityScale = type === "willow" ? 0.18 : particle.stage === "secondary" ? SECONDARY_PARTICLE_GRAVITY_SCALE : PRIMARY_PARTICLE_GRAVITY_SCALE;
     const dragScale = particle.stage === "secondary" ? SECONDARY_PARTICLE_DRAG : PRIMARY_PARTICLE_DRAG;
     const updatedVy = particle.vy - sanitizedConfig.shellGravity * gravityScale * dt;
     const updatedVx = particle.vx * dragScale;
     const updatedVz = particle.vz * dragScale;
     const updatedAge = particle.ageSeconds + dt;
-    const updatedAlpha = clamp(1 - updatedAge / particle.lifetimeSeconds, 0, 1);
+    const fade = clamp(1 - updatedAge / particle.lifetimeSeconds, 0, 1);
+    // Simulation-time flicker: paused debug captures never animate independently.
+    const strobe = type === "ring" && Math.floor(updatedAge * 18) % 3 === 0 ? 0.15 : 1;
+    const crackle = particle.stage === "secondary" && type === "chrysanthemum" && Math.floor(updatedAge * 30 + Number(particle.id.split("-")[1])) % 3 === 0 ? 0.2 : 1;
+    const updatedAlpha = fade * strobe * crackle;
 
     if (updatedAge >= particle.lifetimeSeconds || fireworkAge >= MAX_CLEANUP_FROM_LAUNCH_SECONDS) {
       continue;
@@ -844,9 +857,38 @@ function emitBurstParticles({
     const normalizedSpeedMax = speedMax * (1 + RING_SPEED_SPREAD);
     const speed = clamp(ringWeightedSpeed * speedScale, normalizedSpeedMin, normalizedSpeedMax);
 
-    const vx = Math.cos(azimuth) * radialMagnitude * speed;
-    const vy = unitY * speed;
-    const vz = Math.sin(azimuth) * radialMagnitude * speed;
+    let vx = Math.cos(azimuth) * radialMagnitude * speed;
+    let vy = unitY * speed;
+    let vz = Math.sin(azimuth) * radialMagnitude * speed;
+    const type = fireworkShellType(shellId);
+    const angle = index / count * Math.PI * 2;
+    if (type === "peony") {
+      vx *= 1.25; vy *= 1.25; vz *= 1.25;
+    } else if (type === "willow") {
+      vx *= 0.8; vy = Math.abs(vy) * 0.6; vz *= 0.8;
+    } else if (type === "ring") {
+      vx = Math.cos(angle) * 12; vy = Math.sin(angle) * 12; vz = 0;
+    } else if (type === "heart") {
+      vx = 16 * Math.sin(angle) ** 3 * 0.8;
+      vy = (13 * Math.cos(angle) - 5 * Math.cos(2 * angle) - 2 * Math.cos(3 * angle) - Math.cos(4 * angle)) * 0.8;
+      vz = 0;
+    } else if (type === "crossette") {
+      const arm = index % 4 * Math.PI / 2;
+      vx = Math.cos(arm) * speed; vy = Math.sin(arm) * speed; vz = 0;
+    }
+    // The delayed stage breaks at four moving star tips, or three separate shell centres.
+    let offsetX = 0;
+    let offsetY = 0;
+    if (stage === "secondary" && (type === "crossette" || type === "multi-break")) {
+      const centre = index % (type === "crossette" ? 4 : 3);
+      const direction = centre * Math.PI * 2 / (type === "crossette" ? 4 : 3);
+      offsetX = Math.cos(direction) * 4;
+      offsetY = Math.sin(direction) * 4;
+      if (type === "crossette") {
+        const split = Math.floor(index / 4) * Math.PI / 2;
+        vx = Math.cos(split) * 5; vy = Math.sin(split) * 5;
+      }
+    }
 
     const normalizedLifetimeMin = Math.min(lifetimeMin, lifetimeMax);
     const normalizedLifetimeMax = Math.max(lifetimeMin, lifetimeMax);
@@ -855,8 +897,8 @@ function emitBurstParticles({
       id: `particle-${particleId}`,
       shellId,
       stage,
-      x,
-      y,
+      x: x + offsetX,
+      y: y + offsetY,
       z,
       vx,
       vy,

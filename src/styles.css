@@ -256,6 +256,18 @@ body {
   background: radial-gradient(circle, rgba(255, 247, 207, 0.98) 0 28%, rgba(255, 164, 114, 0.62) 70%, transparent 100%);
 }
 
+.distraction-fireworks__entity[data-fireworks-type="willow"] {
+  background: radial-gradient(circle, #fff8ce 20%, #e9ac40 55%, transparent 75%);
+}
+
+.distraction-fireworks__entity[data-fireworks-type="heart"] {
+  background: radial-gradient(circle, #fff0f6 20%, #ff518a 55%, transparent 75%);
+}
+
+.distraction-fireworks__entity[data-fireworks-type="ring"] {
+  background: radial-gradient(circle, white 20%, #8ceaff 55%, transparent 75%);
+}
+
 .distraction-fireworks__entity--secondary {
   background: radial-gradient(circle, rgba(164, 223, 255, 0.94) 0 30%, rgba(122, 171, 255, 0.54) 70%, transparent 100%);
   box-shadow: 0 0 0.42rem rgba(123, 176, 255, 0.58);

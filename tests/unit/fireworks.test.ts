@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  FIREWORK_SHELL_TYPES,
+  fireworkShellType,
   initializeFireworksState,
   sanitizeFireworksConfig,
   stepFireworksState,
@@ -767,5 +769,49 @@ describe("fireworks simulation determinism", () => {
     expect(Math.abs(meanUnitZ)).toBeLessThan(0.08);
     expect(positiveYRatio).toBeGreaterThan(0.42);
     expect(positiveYRatio).toBeLessThan(0.58);
+  });
+
+  it.each(FIREWORK_SHELL_TYPES)("emits deterministic, bounded %s shells and cleans them up", (type) => {
+    const config = { ...baseConfig, primaryParticleCount: 40, secondaryParticleCount: 24 };
+    const run = () => {
+      let state = initializeFireworksState({ seed: 42, config });
+      state.nextShellId = FIREWORK_SHELL_TYPES.indexOf(type);
+      state.nextLaunchInSeconds = 0;
+      state = stepFireworksState({ previousState: state, config, deltaSeconds: 1 / 60, isChannelActive: true });
+      const shellId = state.shells[0]!.id;
+      expect(fireworkShellType(shellId)).toBe(type);
+      while (!state.telemetry.primaryBursts) {
+        state = stepFireworksState({ previousState: state, config, deltaSeconds: 1 / 60, isChannelActive: false });
+      }
+      const primary = state.particles.filter((p) => p.stage === "primary");
+      expect(primary).toHaveLength(40);
+      if (type === "ring" || type === "heart" || type === "crossette") expect(primary.every((p) => p.vz === 0)).toBe(true);
+      if (type === "ring") {
+        primary.forEach((p) => expect(Math.hypot(p.vx / 0.975, p.initialVy)).toBeCloseTo(12));
+      }
+      if (type === "heart") {
+        expect(Math.max(...primary.map((p) => p.initialVy))).toBeGreaterThan(8);
+        expect(Math.min(...primary.map((p) => p.initialVy))).toBeLessThan(-12);
+      }
+      if (type === "willow") expect(primary.every((p) => p.initialVy >= 0)).toBe(true);
+      const signature = primary.map((p) => [p.vx, p.initialVy, p.vz]);
+      while (!state.telemetry.secondaryBursts) {
+        state = stepFireworksState({ previousState: state, config, deltaSeconds: 1 / 60, isChannelActive: false });
+      }
+      const secondary = state.particles.filter((p) => p.stage === "secondary");
+      expect(secondary).toHaveLength(24);
+      if (type === "multi-break" || type === "crossette") {
+        expect(Math.max(...secondary.map((p) => p.x)) - Math.min(...secondary.map((p) => p.x))).toBeGreaterThan(5);
+      }
+      for (let i = 0; i < 240; i++) {
+        state = stepFireworksState({ previousState: state, config, deltaSeconds: 1 / 60, isChannelActive: false });
+        expect(state.particles.length).toBeLessThanOrEqual(config.maxActiveParticles);
+      }
+      expect(state.particles).toHaveLength(0);
+      expect(state.secondaryQueue).toHaveLength(0);
+      expect(state.telemetry.cleanupEvents).toHaveLength(1);
+      return signature;
+    };
+    expect(run()).toEqual(run());
   });
 });

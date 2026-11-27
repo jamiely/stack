@@ -51,7 +51,7 @@ test("tall viewport keeps the moving slab, HUD and game-over card in frame", asy
   for (const id of ["score-value", "height-value", "combo-value"]) {
     await expect(page.getByTestId(id)).toBeInViewport({ ratio: 1 });
   }
-  await expect(page.locator("canvas")).toHaveJSProperty("clientHeight", 1920);
+  await expect(page.locator("canvas").first()).toHaveJSProperty("clientHeight", 1920);
 
   await page.evaluate(() => {
     const api = (window as Window & { __towerStackerTestApi?: TestApi }).__towerStackerTestApi!;
