@@ -2752,9 +2752,17 @@ export class Game {
     if (volley) {
       config.launchIntervalMinSeconds = 0.2;
       config.launchIntervalMaxSeconds = 0.2;
-      config.shellSpeedMin = 60;
-      config.shellSpeedMax = 60;
-      config.shellGravity = 60;
+      // Aim at the upper-middle of the actual camera plane, not a fixed world height.
+      // Keep gravity unchanged after the final launch so in-flight shells retain their arc.
+      const target = new Vector3(0, 0.35, 0).unproject(this.camera).sub(this.camera.position);
+      const targetY = this.camera.position.y + target.y * ((launchOriginZ - this.camera.position.z) / target.z);
+      const speed = Math.sqrt(2 * config.shellGravity * Math.max(1, targetY - launchOriginY));
+      config.shellSpeedMin = speed;
+      config.shellSpeedMax = speed;
+      config.spawnXMin = -2;
+      config.spawnXMax = 2;
+      config.spawnZMin = 0;
+      config.spawnZMax = 0;
     }
     this.fireworksState = stepFireworksState({
       previousState: volley ? { ...previous, nextLaunchInSeconds: Math.min(previous.nextLaunchInSeconds, 0.2) } : previous,
