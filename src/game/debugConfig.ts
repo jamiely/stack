@@ -78,7 +78,7 @@ export const defaultDebugConfig: DebugConfig = {
   prebuiltLevels: 5,
   debrisLifetime: 1.35,
   debrisTumbleSpeed: 1,
-  placementShakeAmount: 0.22,
+  placementShakeAmount: 0.6,
   tremorShakeAmount: 1,
   gridVisible: false,
 };

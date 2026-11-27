@@ -11,16 +11,25 @@ export function sampleSlam(elapsed: number, strength = 1): { scaleY: number; sca
     return { scaleY: 1, scaleXZ: 1 };
   }
   // Damped spring: starts squashed (-), overshoots (+) and settles to 0.
-  const squash = -Math.cos(t * Math.PI * 2.5) * Math.exp(-t * 4.2) * 0.3 * strength;
+  const squash = -Math.cos(t * Math.PI * 2.5) * Math.exp(-t * 4.2) * 0.4 * strength;
   return { scaleY: 1 + squash, scaleXZ: 1 - squash * 0.5 };
+}
+
+/** The tower rocking on its base after a hit: radians, a damped wobble that settles to 0. */
+export const TOWER_SWAY_SECONDS = 0.9;
+
+export function sampleTowerSway(elapsed: number, strength = 1): number {
+  const t = Math.max(0, elapsed);
+  if (t >= TOWER_SWAY_SECONDS) return 0;
+  return Math.sin(t * 22) * Math.exp(-t * 5) * 0.035 * strength;
 }
 
 /** Frozen frames on impact: longer for perfects and big streaks. */
 export function hitStopSeconds(outcome: "perfect" | "landed", combo: number): number {
   if (outcome === "landed") {
-    return 0.04;
+    return 0.05;
   }
-  return Math.min(0.12, 0.06 + combo * 0.006);
+  return Math.min(0.2, 0.09 + combo * 0.01);
 }
 
 /** Streak tiers that change the stamp and counter: 1, x2, x5, x10. */

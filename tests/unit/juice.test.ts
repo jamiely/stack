@@ -30,10 +30,10 @@ describe("drop feel", () => {
   });
 
   it("freezes longer for perfects and long streaks, capped", () => {
-    expect(hitStopSeconds("landed", 9)).toBe(0.04);
-    expect(hitStopSeconds("perfect", 1)).toBeGreaterThan(0.06);
+    expect(hitStopSeconds("landed", 9)).toBe(0.05);
+    expect(hitStopSeconds("perfect", 1)).toBeGreaterThan(0.09);
     expect(hitStopSeconds("perfect", 5)).toBeGreaterThan(hitStopSeconds("perfect", 1));
-    expect(hitStopSeconds("perfect", 100)).toBe(0.12);
+    expect(hitStopSeconds("perfect", 100)).toBe(0.2);
   });
 
   it("escalates the streak through x2, x5 and x10 tiers and climbs the thunk's pitch", () => {

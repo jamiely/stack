@@ -89,8 +89,14 @@ import {
 } from "./logic/runtime";
 import { resolveFacadeStyle } from "./logic/facade";
 import { JuiceLayer } from "./juice/JuiceLayer";
+import { UFO_SWOOP_SECONDS, sampleUfoSwoop } from "./logic/ufoSwoop";
+import { musicIntensity } from "./logic/chiptune";
+import { weatherForFloor } from "./logic/weather";
+import { WeatherLayer } from "./weather/WeatherLayer";
 import {
   SLAM_SECONDS,
+  TOWER_SWAY_SECONDS,
+  sampleTowerSway,
   TALLY_DELAY_SECONDS,
   WINDOW_GLOW_SECONDS,
   WINDOW_WAVE_STEP_SECONDS,
@@ -390,8 +396,6 @@ const DEBUG_DISTRACTION_CHANNELS: DistractionChannel[] = [
   "fireworks",
 ];
 const DEBUG_DISTRACTION_LAUNCH_DURATION_SECONDS = 6;
-const UFO_EXIT_DURATION_SECONDS = 1.15;
-const UFO_MIN_EXIT_SPEED_WORLD_UNITS_PER_SECOND = 6.8;
 /** Only the top few floors offer the yeti a perch, and only ledges this far inside the frame. */
 const YETI_PERCH_LEVEL_WINDOW = 6;
 const HIGH_SCORES_STORAGE_KEY = "tower-stacker-scores";
@@ -411,7 +415,7 @@ const DAY_NIGHT_NOON_FLARE_LERP_SPEED = 3.8;
 const DAY_NIGHT_STAR_MAX_OPACITY = 1;
 const DAY_NIGHT_NOON_FLARE_MAX_OPACITY = 0.92;
 const STARTUP_CAMERA_LIFT_FADE_FLOORS = 10;
-const PLACEMENT_SHAKE_DURATION_SECONDS = 0.16;
+const PLACEMENT_SHAKE_DURATION_SECONDS = 0.24;
 const COLLAPSE_VOXEL_SIZE = 0.38;
 const COLLAPSE_VOXEL_LIFETIME_SECONDS = 2.2;
 const COLLAPSE_VOXEL_MAX_COUNT = 2200;
@@ -456,6 +460,7 @@ export class Game {
   private readonly scoreValue: HTMLSpanElement;
   private readonly hiScoreValue: HTMLSpanElement;
   private readonly arcadePanel: HTMLDivElement;
+  private readonly musicButton: HTMLButtonElement;
   private readonly heightValue: HTMLSpanElement;
   private readonly comboValue: HTMLSpanElement;
   private readonly messageValue: HTMLSpanElement;
@@ -523,8 +528,18 @@ export class Game {
   private forcedDistractionTimers: Record<DistractionChannel, number> = createDistractionTimerRecord(0);
   private ufoWasActive = false;
   private ufoExitSecondsRemaining = 0;
+  private ufoSwoopElapsed = 0;
+  private ufoSwoopModelGone = false;
+  private readonly ufoSwoopStart = new Vector3();
+  /** True while the UFO's underside covers the screen: the moving slab holds still. */
+  private ufoObscuring = false;
+  private readonly ufoSwoopOverlay: HTMLDivElement = document.createElement("div");
+  private readonly edgeFlash: HTMLDivElement = document.createElement("div");
+  private readonly weather = new WeatherLayer();
+  /** Off in deterministic test mode (keeps snapshots stable) unless `?weather` asks for it. */
+  private readonly weatherEnabled: boolean;
+  private weatherThunderArmed = false;
   private ufoOrbitWorldPosition = new Vector3();
-  private ufoWorldVelocity = new Vector3(UFO_MIN_EXIT_SPEED_WORLD_UNITS_PER_SECOND, 0.15, 0.8);
   private readonly ufoModelRoot = new Group();
   private ufoModel: Group | null = null;
   private readonly gorillaModelRoot = new Group();
@@ -617,6 +632,8 @@ export class Game {
   /** Landed slab squash/stretch: the mesh and how long it has been settling. */
   private slam: { mesh: Mesh; elapsed: number; strength: number; baseY: number; height: number } | null = null;
   private hitStopRemaining = 0;
+  /** The tower rocks on its base after each hit. */
+  private towerSway: { elapsed: number; strength: number; axis: "x" | "z" } | null = null;
   private cameraKick = 0;
   /** Milestone zoom-out: extra camera distance that eases back. */
   private milestoneZoom = 0;
@@ -668,6 +685,7 @@ export class Game {
     const query = window.location.search;
     this.debugEnabled = new URLSearchParams(query).has("debug");
     this.testMode = readTestModeOptions(query);
+    this.weatherEnabled = !this.testMode.enabled || new URLSearchParams(query).has("weather");
     this.simulationPaused = this.testMode.enabled && this.testMode.startPaused;
     this.remyDebugConfig = resolveStoredRemyDebugConfig({
       characterId: this.activeRemyCharacterId,
@@ -698,6 +716,12 @@ export class Game {
     this.hiScoreValue = document.createElement("span");
     this.hiScoreValue.className = "hud__value";
     this.hiScoreValue.dataset.testid = "hi-score-value";
+
+    this.musicButton = document.createElement("button");
+    this.musicButton.type = "button";
+    this.musicButton.className = "music-toggle";
+    this.musicButton.dataset.testid = "music-toggle";
+    this.musicButton.addEventListener("click", () => this.toggleMusic());
 
     this.arcadePanel = document.createElement("div");
     this.arcadePanel.className = "arcade-panel";
@@ -750,7 +774,12 @@ export class Game {
 
   public mount(): void {
     this.container.replaceChildren(this.shell);
-    this.shell.append(this.canvas, this.distractionLayer, this.juice.overlay, this.hud, this.introTitle);
+    this.ufoSwoopOverlay.className = "ufo-swoop";
+    this.ufoSwoopOverlay.dataset.testid = "ufo-swoop";
+    this.ufoSwoopOverlay.innerHTML = `<div class="ufo-swoop__hull"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><b></b></div><div class="ufo-swoop__flash"></div>`;
+    this.edgeFlash.className = "edge-flash";
+    this.edgeFlash.dataset.testid = "edge-flash";
+    this.shell.append(this.canvas, this.weather.canvas, this.distractionLayer, this.juice.overlay, this.edgeFlash, this.ufoSwoopOverlay, this.hud, this.introTitle);
     this.updateMetrics();
     this.applyDebugConfig(this.debugConfig);
     this.startGame();
@@ -878,7 +907,10 @@ export class Game {
     this.debugPanel.dataset.testid = "debug-panel";
     this.debugPanel.append(this.createDebugControls());
 
-    this.hud.append(topbar, overlay);
+    const musicMuted = this.feedbackManager.getSnapshot().musicMuted;
+    this.musicButton.textContent = musicMuted ? "M · MUSIC OFF" : "M · MUSIC ON";
+    this.musicButton.setAttribute("aria-pressed", String(!musicMuted));
+    this.hud.append(topbar, overlay, this.musicButton);
     if (this.debugEnabled) {
       this.hud.append(this.debugPanel);
     }
@@ -1447,6 +1479,10 @@ export class Game {
 
   /** Press of the one button. Initials entry needs the press itself (tap vs hold); joystick key repeats are ignored. */
   private readonly handleKeyDown = (event: KeyboardEvent): void => {
+    if (event.code === "KeyM" && !event.repeat) {
+      this.toggleMusic();
+      return;
+    }
     if (event.code !== "Space" && event.code !== "Enter") {
       return;
     }
@@ -1493,6 +1529,12 @@ export class Game {
       return true;
     }
     return this.initials === null && target.closest(".overlay") !== null;
+  }
+
+  private toggleMusic(): void {
+    const muted = this.feedbackManager.toggleMusicMuted();
+    this.musicButton.textContent = muted ? "M · MUSIC OFF" : "M · MUSIC ON";
+    this.musicButton.setAttribute("aria-pressed", String(!muted));
   }
 
   private arcadeNow(): number {
@@ -1620,6 +1662,10 @@ export class Game {
     // Juice runs on real time; the world freezes briefly on impact and slows while the tower falls.
     const realDeltaSeconds = deltaSeconds;
     this.updateJuice(realDeltaSeconds);
+    if (this.gameState === "playing") {
+      const floors = Math.max(0, this.landedSlabs.length - this.startingStackLevels);
+      this.feedbackManager.playMusic(musicIntensity(floors, this.combo.current));
+    }
     if (this.hitStopRemaining > 0) {
       this.hitStopRemaining = Math.max(0, this.hitStopRemaining - realDeltaSeconds);
       deltaSeconds = 0;
@@ -1768,11 +1814,14 @@ export class Game {
     this.ufoWasActive = false;
     this.ufoExitSecondsRemaining = 0;
     this.ufoOrbitWorldPosition.set(0, 0, 0);
-    this.ufoWorldVelocity.set(UFO_MIN_EXIT_SPEED_WORLD_UNITS_PER_SECOND, 0.15, 0.8);
+    this.endUfoSwoop();
     this.gorillaSlamRemaining = 0;
     this.juice.reset();
     this.juice.setRandom(this.seededRandom ?? Math.random);
     this.slam = null;
+    this.towerSway = null;
+    this.weather.reset();
+    this.weatherThunderArmed = false;
     this.hitStopRemaining = 0;
     this.cameraKick = 0;
     this.milestoneZoom = 0;
@@ -1784,7 +1833,7 @@ export class Game {
     this.dancerReaction = null;
     this.yetiReaction = null;
     this.gorillaModel?.scale.set(1, 1, 1);
-    this.feedbackManager.stopFinale();
+    this.feedbackManager.stopMusic();
     this.yetiMotion.reset();
     this.yetiPose = null;
     this.shell.style.setProperty("--impact-alpha", "0");
@@ -2014,19 +2063,35 @@ export class Game {
       height: landed.dimensions.height,
     };
     this.hitStopRemaining = hitStopSeconds(perfect ? "perfect" : "landed", combo);
-    this.cameraKick = perfect ? 0.7 + Math.min(0.5, combo * 0.05) : 0.55;
+    this.cameraKick = perfect ? 1.3 + Math.min(1, combo * 0.08) : 1;
+    // The whole tower sways from the hit, more on a streak.
+    this.towerSway = { elapsed: 0, strength: perfect ? 0.6 + Math.min(1, combo / 10) : 0.45, axis: landed.axis };
+    this.bumpHud(perfect ? comboTier(combo) : 0);
+    // Screen edges flash on high streaks.
+    if (perfect && combo >= 5) {
+      this.flashEdges(comboTier(combo));
+    }
 
     // Dust puffs out along every edge of the seam.
     const halfW = landed.dimensions.width / 2;
     const halfD = landed.dimensions.depth / 2;
     for (const [dx, dz, nx, nz] of [[0, halfD, 0, 1], [0, -halfD, 0, -1], [halfW, 0, 1, 0], [-halfW, 0, -1, 0]] as const) {
       this.juice.emit("dust", center.clone().add(new Vector3(dx, 0, dz)), {
-        count: perfect ? 9 : 6,
+        count: perfect ? 22 : 16,
         color,
         spread: new Vector3(nx === 0 ? halfW : 0.05, 0.05, nz === 0 ? halfD : 0.05),
         direction: new Vector3(nx, 0, nz),
-        speed: 2.6,
-        up: 0.6,
+        speed: 4.2,
+        up: 0.8,
+        size: 0.55,
+      });
+      // Hot sparks spit out along the seam.
+      this.juice.emit("spark", center.clone().add(new Vector3(dx, 0, dz)), {
+        count: perfect ? 10 + Math.min(20, combo * 2) : 6,
+        spread: new Vector3(nx === 0 ? halfW : 0.05, 0.02, nz === 0 ? halfD : 0.05),
+        direction: new Vector3(nx, 0.4, nz),
+        speed: 7,
+        up: 2.5,
       });
     }
 
@@ -2050,7 +2115,8 @@ export class Game {
       );
       const out = new Vector3(landed.axis === "x" ? sign : 0, 0.3, landed.axis === "z" ? sign : 0);
       this.juice.emit("chip", edge, {
-        count: 14,
+        count: 34,
+        size: 0.26,
         color,
         spread: new Vector3(landed.axis === "x" ? 0.05 : halfW, landed.dimensions.height / 2, landed.axis === "z" ? 0.05 : halfD),
         direction: out,
@@ -2086,7 +2152,7 @@ export class Game {
       this.yetiReaction = { kind: "cheer", elapsed: 0 };
       if (tier >= 2) {
         this.juice.emit("confetti", new Vector3(landed.position.x, landed.position.y + 1, landed.position.z), {
-          count: tier >= 3 ? 40 : 20, spread: new Vector3(halfW, 0.3, halfD), speed: 3, up: 5,
+          count: tier >= 3 ? 90 : 45, spread: new Vector3(halfW, 0.3, halfD), speed: 4, up: 6,
         });
       }
     }
@@ -2103,6 +2169,7 @@ export class Game {
       if (this.canForceDistractionChannel("fireworks")) {
         this.forcedDistractionTimers.fireworks = Math.max(this.forcedDistractionTimers.fireworks, 4);
       }
+      this.feedbackManager.duckMusic(1.6);
       this.feedbackManager.juice("milestone", (sound) => sound.milestone());
     }
   }
@@ -2113,8 +2180,9 @@ export class Game {
     this.hitStopRemaining = 0.08;
     this.cameraKick = 1.4;
     this.juice.showCombo(0);
+    this.feedbackManager.stopMusic();
     this.feedbackManager.juice("collapse", (sound) => sound.collapse());
-    // A new top score gets the full finale once the tally lands.
+    // A new top score gets the record celebration and the victory jingle once the tally lands.
     this.gameOverFinaleQueued = this.score > 0 && this.score > (this.highScoreTable[0]?.score ?? 0);
   }
 
@@ -2137,6 +2205,7 @@ export class Game {
     }
 
     this.updateWindowWave(dt);
+    this.updateTowerSway(dt);
 
     this.updateCharacterReactions(dt);
 
@@ -2161,9 +2230,50 @@ export class Game {
         if (this.canForceDistractionChannel("fireworks")) {
           this.forcedDistractionTimers.fireworks = Math.max(this.forcedDistractionTimers.fireworks, 8);
         }
-        this.feedbackManager.juice("finale", (sound) => sound.playFinale());
+        this.feedbackManager.playVictoryJingle();
       }
     }
+  }
+
+  private updateTowerSway(dt: number): void {
+    if (!this.towerSway || this.collapseSequence) {
+      return;
+    }
+    this.towerSway.elapsed += dt;
+    const angle = sampleTowerSway(this.towerSway.elapsed, this.towerSway.strength);
+    // Tilt the stack around its base: x-axis drops rock about z and vice versa.
+    if (this.towerSway.axis === "x") {
+      this.stackGroup.rotation.z = angle;
+      this.archivedGroup.rotation.z = angle;
+    } else {
+      this.stackGroup.rotation.x = angle;
+      this.archivedGroup.rotation.x = angle;
+    }
+    if (this.towerSway.elapsed >= TOWER_SWAY_SECONDS) {
+      this.stackGroup.rotation.set(0, 0, 0);
+      this.archivedGroup.rotation.set(0, 0, 0);
+      this.towerSway = null;
+    }
+  }
+
+  /** Squash-and-stretch the HUD score and combo cards on every hit. */
+  private bumpHud(tier: number): void {
+    [this.scoreValue, this.comboValue, this.hiScoreValue].forEach((node) => {
+      const card = node.parentElement;
+      if (!card) return;
+      card.classList.remove("hud__card--bump");
+      void card.offsetWidth;
+      card.style.setProperty("--bump", String(1 + tier * 0.12));
+      card.classList.add("hud__card--bump");
+    });
+  }
+
+  private flashEdges(tier: number): void {
+    this.edgeFlash.classList.remove("edge-flash--show");
+    void this.edgeFlash.offsetWidth;
+    this.edgeFlash.dataset.tier = String(tier);
+    this.edgeFlash.classList.add("edge-flash--show");
+    this.juice.counts.edgeFlashes += 1;
   }
 
   private updateWindowWave(dt: number): void {
@@ -2186,6 +2296,13 @@ export class Game {
     }
   }
 
+  private endUfoSwoop(): void {
+    this.ufoObscuring = false;
+    this.ufoSwoopOverlay.style.setProperty("--ufo-cover", "0");
+    this.ufoSwoopOverlay.style.setProperty("--ufo-flash", "0");
+    this.ufoSwoopOverlay.dataset.obscuring = "false";
+  }
+
   /** Put a squashing slab back to its exact placed transform. */
   private finishSlam(): void {
     if (this.slam) {
@@ -2198,6 +2315,11 @@ export class Game {
   /** Snap squash, hops and shivers back to rest (for exact placement measurements). */
   private settleJuiceTransforms(): void {
     this.finishSlam();
+    if (this.towerSway && !this.collapseSequence) {
+      this.stackGroup.rotation.set(0, 0, 0);
+      this.archivedGroup.rotation.set(0, 0, 0);
+    }
+    this.towerSway = null;
     [this.remyView, this.remySecondaryView].forEach((view) => view?.sceneNodes.characterRoot.scale.set(1, 1, 1));
     this.gorillaModel?.scale.set(1, 1, 1);
     this.dancerReaction = null;
@@ -2514,6 +2636,16 @@ export class Game {
   private updateDayNightCycle(deltaSeconds: number): void {
     const builtFloors = Math.max(0, this.landedSlabs.length - this.startingStackLevels);
     const frame = sampleDayNightFrame(builtFloors, this.debugConfig.dayNightCycleBlocks);
+    if (this.weatherEnabled) {
+      this.weather.setWeather(weatherForFloor(builtFloors, frame.starVisibility > 0.5));
+      this.weather.update(deltaSeconds);
+      if (this.weather.flash > 0.5 && !this.weatherThunderArmed) {
+        this.weatherThunderArmed = true;
+        this.feedbackManager.juice("thunder", (sound) => sound.thunder());
+      } else if (this.weather.flash === 0) {
+        this.weatherThunderArmed = false;
+      }
+    }
     const blend = 1 - Math.exp(-Math.max(0, Math.min(0.2, deltaSeconds)) * DAY_NIGHT_COLOR_LERP_SPEED);
 
     this.dayNightTargetSkyColor.set(frame.skyTop);
@@ -2523,7 +2655,9 @@ export class Game {
       this.scene.background = this.dayNightTargetSkyColor.clone();
     }
 
-    this.ambientLight.intensity += (frame.ambientIntensity - this.ambientLight.intensity) * blend;
+    // Lightning lights the whole scene for a beat; storms and fog dim the sun a little.
+    const weatherDim = 1 - this.weather.mix.storm * 0.35 - this.weather.mix.fog * 0.15;
+    this.ambientLight.intensity += (frame.ambientIntensity * weatherDim + this.weather.flash * 1.6 - this.ambientLight.intensity) * Math.max(blend, this.weather.flash > 0 ? 0.8 : 0);
     this.directionalLight.intensity += (frame.directionalIntensity - this.directionalLight.intensity) * blend;
 
     const starBlend = 1 - Math.exp(-Math.max(0, Math.min(0.2, deltaSeconds)) * DAY_NIGHT_STAR_LERP_SPEED);
@@ -2667,10 +2801,6 @@ export class Game {
           orbitCenterZ + Math.sin(orbitPhase) * orbitRadius,
         );
 
-        if (this.ufoWasActive) {
-          this.ufoWorldVelocity.copy(worldPoint).sub(this.ufoOrbitWorldPosition).divideScalar(frameDeltaSeconds);
-        }
-
         this.ufoOrbitWorldPosition.copy(worldPoint);
         this.ufoExitSecondsRemaining = 0;
         this.ufoWasActive = true;
@@ -2699,55 +2829,49 @@ export class Game {
         this.ufoActor.style.transform = `translate(${clampedX.toFixed(2)}px, ${clampedY.toFixed(2)}px) translate(-50%, -50%)`;
       } else {
         if (this.ufoWasActive) {
-          const tangentDirection = this.ufoWorldVelocity.clone().setY(0);
-          if (tangentDirection.lengthSq() < 1e-5) {
-            tangentDirection.set(1, 0, 0);
-          }
-          tangentDirection.normalize();
-
-          const towardCameraDirection = new Vector3().subVectors(this.camera.position, this.ufoOrbitWorldPosition).setY(0);
-          if (towardCameraDirection.lengthSq() < 1e-5) {
-            towardCameraDirection.set(0, 0, 1);
-          }
-          towardCameraDirection.normalize();
-
-          const towardPlayerZBias = new Vector3(0, 0, 0.45);
-          const exitDirection = tangentDirection
-            .multiplyScalar(0.45)
-            .add(towardCameraDirection.multiplyScalar(0.4))
-            .add(towardPlayerZBias)
-            .add(new Vector3(0, 0.2, 0))
-            .normalize();
-
-          const tangentSpeed = Math.max(0, this.ufoWorldVelocity.length());
-          const exitSpeed = Math.max(UFO_MIN_EXIT_SPEED_WORLD_UNITS_PER_SECOND, tangentSpeed * 1.2);
-          this.ufoWorldVelocity.copy(exitDirection.multiplyScalar(exitSpeed));
-          this.ufoExitSecondsRemaining = UFO_EXIT_DURATION_SECONDS;
+          // Exit: swoop at the camera until the underside fills the screen, then flash back.
+          this.ufoSwoopStart.copy(this.ufoOrbitWorldPosition);
+          this.ufoSwoopElapsed = 0;
+          this.ufoSwoopModelGone = false;
+          this.ufoExitSecondsRemaining = UFO_SWOOP_SECONDS;
           this.ufoWasActive = false;
+          this.feedbackManager.juice("whoosh", (sound) => sound.whoosh());
         }
 
         if (this.ufoExitSecondsRemaining > 0) {
-          this.ufoExitSecondsRemaining = Math.max(0, this.ufoExitSecondsRemaining - frameDeltaSeconds);
-          const fadeProgress = this.ufoExitSecondsRemaining / UFO_EXIT_DURATION_SECONDS;
-          this.ufoOrbitWorldPosition.addScaledVector(this.ufoWorldVelocity, frameDeltaSeconds);
-
+          this.ufoSwoopElapsed += frameDeltaSeconds;
+          this.ufoExitSecondsRemaining = Math.max(0, UFO_SWOOP_SECONDS - this.ufoSwoopElapsed);
+          const swoop = sampleUfoSwoop(this.ufoSwoopElapsed);
+          // Just in front of the lens, a little below centre so it looms over the player.
+          const lensPoint = new Vector3(0, -0.35, -1.2).applyMatrix4(this.camera.matrixWorld);
+          this.ufoOrbitWorldPosition.lerpVectors(this.ufoSwoopStart, lensPoint, swoop.approach);
           const projected = this.ufoOrbitWorldPosition.clone().project(this.camera);
           const screenX = (projected.x * 0.5 + 0.5) * width;
           const screenY = (-projected.y * 0.5 + 0.5) * height;
-          const exitOpacity = 0.58 * fadeProgress;
           if (this.ufoModel) {
             this.ufoModelRoot.position.copy(this.ufoOrbitWorldPosition);
-            this.ufoModelRoot.rotation.y -= frameDeltaSeconds * 2.4;
-            this.ufoModelRoot.visible = projected.z > -1 && projected.z < 1;
-            setUfoModelOpacity(this.ufoModel, exitOpacity);
+            // Bank its underside toward the lens as it comes in, spinning faster.
+            this.ufoModelRoot.rotation.set(swoop.approach * 1.1, this.ufoModelRoot.rotation.y - frameDeltaSeconds * (3 + swoop.approach * 9), 0);
+            // Once the painted underside has taken over the screen the model is gone for good.
+            this.ufoSwoopModelGone ||= swoop.cover >= 0.95;
+            this.ufoModelRoot.visible = !this.ufoSwoopModelGone && projected.z > -1 && projected.z < 1;
+            setUfoModelOpacity(this.ufoModel, 1);
             this.ufoActor.dataset.modelVisible = String(this.ufoModelRoot.visible);
           }
-          this.ufoActor.style.opacity = exitOpacity.toFixed(3);
-          this.ufoActor.style.transform = `translate(${screenX.toFixed(2)}px, ${screenY.toFixed(2)}px) translate(-50%, -50%)`;
+          this.ufoActor.style.opacity = this.ufoModel ? "0" : (1 - swoop.cover).toFixed(3);
+          this.ufoActor.style.transform = `translate(${screenX.toFixed(2)}px, ${screenY.toFixed(2)}px) translate(-50%, -50%) scale(${(1 + swoop.approach * 6).toFixed(3)})`;
+          this.ufoSwoopOverlay.style.setProperty("--ufo-cover", swoop.cover.toFixed(3));
+          this.ufoSwoopOverlay.style.setProperty("--ufo-flash", swoop.flash.toFixed(3));
+          this.ufoSwoopOverlay.dataset.obscuring = String(swoop.obscuring);
+          this.ufoObscuring = swoop.obscuring;
+          if (swoop.done) {
+            this.endUfoSwoop();
+          }
         } else {
           this.ufoModelRoot.visible = false;
           this.ufoActor.dataset.modelVisible = "false";
           this.ufoActor.style.opacity = "0";
+          this.endUfoSwoop();
         }
       }
     }
@@ -3328,7 +3452,7 @@ export class Game {
       return;
     }
 
-    if (this.activeBlockMotionPaused) {
+    if (this.activeBlockMotionPaused || this.ufoObscuring) {
       return;
     }
 
@@ -3368,7 +3492,8 @@ export class Game {
       if (piece.shatterBelowY !== undefined && piece.mesh.position.y < piece.shatterBelowY) {
         const material = piece.mesh.material as MeshStandardMaterial;
         this.juice.emit("shard", piece.mesh.position.clone(), {
-          count: 18,
+          count: 40,
+          size: 0.24,
           color: material.color,
           spread: piece.mesh.scale.clone().multiplyScalar(0.5),
           speed: 4,
@@ -4665,6 +4790,9 @@ export class Game {
         lastStamp: this.juice.lastStamp,
         hitStop: this.hitStopRemaining,
         slamming: this.slam !== null,
+        swaying: this.towerSway !== null,
+        weather: this.weather.weather,
+        edgeFlashes: this.juice.counts.edgeFlashes,
         gameOverElapsed: this.gameOverElapsed,
         tallyShown: this.tallyShown,
       },

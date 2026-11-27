@@ -747,8 +747,10 @@ body {
 @keyframes juice-stamp {
   0% { opacity: 0; transform: translate(-50%, -50%) scale(2.2) rotate(-8deg); }
   14% { opacity: 0.9; }
-  18% { opacity: 1; transform: translate(-50%, -50%) scale(0.92) rotate(-4deg); }
-  28% { transform: translate(-50%, -50%) scale(1.06) rotate(-5deg); }
+  /* Slams flat, stretches tall, settles: squash and stretch on the stamp itself. */
+  18% { opacity: 1; transform: translate(-50%, -50%) scale(1.12, 0.78) rotate(-4deg); }
+  24% { transform: translate(-50%, -50%) scale(0.92, 1.12) rotate(-5deg); }
+  30% { transform: translate(-50%, -50%) scale(1.04, 0.97) rotate(-5deg); }
   70% { opacity: 1; transform: translate(-50%, -52%) scale(1) rotate(-5deg); }
   100% { opacity: 0; transform: translate(-50%, -62%) scale(0.9) rotate(-5deg); }
 }
@@ -779,4 +781,150 @@ body {
   40% { transform: translate(-50%, -50%) scale(1); }
   75% { opacity: 1; }
   100% { opacity: 0; transform: translate(-50%, -70%) scale(0.95); }
+}
+
+/* UFO exit: its underside rushes at the lens, fills the screen, then a flash wipes back to the game. */
+.ufo-swoop {
+  --ufo-cover: 0;
+  --ufo-flash: 0;
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.ufo-swoop__hull {
+  position: absolute;
+  left: 50%;
+  top: 58%;
+  width: 260vmax;
+  height: 160vmax;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 50% 50%, rgba(200, 255, 250, 0.95) 0 6%, rgba(90, 230, 220, 0.85) 9%, rgba(30, 70, 84, 0.98) 15%, transparent 16%),
+    repeating-radial-gradient(circle at 50% 50%, #2a3140 0 3%, #394355 3% 3.4%, #2a3140 3.4% 6%),
+    radial-gradient(circle at 50% 50%, #4b5568, #1a1f2a 70%);
+  box-shadow: inset 0 0 6vmax rgba(0, 0, 0, 0.7);
+  opacity: min(1, calc(var(--ufo-cover) * 1.4));
+  transform: translate(-50%, -50%) scale(calc(0.05 + var(--ufo-cover) * 0.95)) rotate(calc(var(--ufo-cover) * 140deg));
+  will-change: transform, opacity;
+}
+
+.ufo-swoop__hull i {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 3%;
+  height: 4.8%;
+  margin: -2.4% 0 0 -1.5%;
+  border-radius: 50%;
+  background: radial-gradient(circle, #fffbe0 0 30%, #ffd447 45%, rgba(255, 180, 60, 0) 72%);
+  animation: ufo-light 0.18s steps(2) infinite alternate;
+}
+
+.ufo-swoop__hull i:nth-child(1) { transform: rotate(0deg) translateY(-560%); }
+.ufo-swoop__hull i:nth-child(2) { transform: rotate(45deg) translateY(-560%); animation-delay: 0.05s; }
+.ufo-swoop__hull i:nth-child(3) { transform: rotate(90deg) translateY(-560%); }
+.ufo-swoop__hull i:nth-child(4) { transform: rotate(135deg) translateY(-560%); animation-delay: 0.05s; }
+.ufo-swoop__hull i:nth-child(5) { transform: rotate(180deg) translateY(-560%); }
+.ufo-swoop__hull i:nth-child(6) { transform: rotate(225deg) translateY(-560%); animation-delay: 0.05s; }
+.ufo-swoop__hull i:nth-child(7) { transform: rotate(270deg) translateY(-560%); }
+.ufo-swoop__hull i:nth-child(8) { transform: rotate(315deg) translateY(-560%); animation-delay: 0.05s; }
+
+.ufo-swoop__hull b {
+  /* The tractor beam flaring straight into the lens. */
+  position: absolute;
+  inset: 30%;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(220, 255, 250, 0.9), rgba(120, 255, 230, 0.35) 40%, transparent 70%);
+  mix-blend-mode: screen;
+}
+
+@keyframes ufo-light {
+  to { filter: brightness(0.45); }
+}
+
+.ufo-swoop__flash {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 50% 58%, #ffffff, #d8fff9 45%, rgba(160, 255, 240, 0.85));
+  opacity: var(--ufo-flash);
+}
+
+.music-toggle {
+  position: absolute;
+  right: 1.25rem;
+  bottom: 1.25rem;
+  padding: 0.4rem 0.75rem;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 999px;
+  background: rgba(7, 11, 18, 0.45);
+  color: rgba(247, 239, 224, 0.75);
+  font: inherit;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.game-shell:has(.overlay:not(.overlay--hidden)) .music-toggle {
+  /* The game-over card sits at the bottom: move the toggle above the HUD's lower edge instead. */
+  bottom: auto;
+  top: 6.5rem;
+}
+
+/* HUD cards squash on every hit, harder on a streak. */
+.hud__card--bump {
+  animation: hud-bump 0.32s cubic-bezier(0.3, 1.8, 0.5, 1);
+}
+
+@keyframes hud-bump {
+  0% { transform: scale(1); }
+  25% { transform: scale(calc(var(--bump, 1) * 1.14), calc(1 / (var(--bump, 1) * 1.1))); }
+  55% { transform: scale(0.95, 1.08); }
+  100% { transform: scale(1); }
+}
+
+/* High-streak screen-edge flash: a hot frame that pulses in from the edges, never over the slab. */
+.edge-flash {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  opacity: 0;
+  --edge: #ffb84d;
+  box-shadow: inset 0 0 6vmin 2vmin var(--edge), inset 0 0 18vmin 4vmin color-mix(in srgb, var(--edge) 45%, transparent);
+}
+
+.edge-flash[data-tier="3"] { --edge: #ff5d8f; }
+
+.edge-flash--show {
+  animation: edge-flash 0.55s ease-out;
+}
+
+.edge-flash[data-tier="3"].edge-flash--show {
+  animation: edge-flash 0.55s ease-out, edge-hue 0.55s linear;
+}
+
+@keyframes edge-flash {
+  0% { opacity: 0; }
+  12% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+@keyframes edge-hue {
+  to { filter: hue-rotate(160deg); }
+}
+
+.weather-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.6s linear;
 }

@@ -160,7 +160,10 @@ export interface PublicGameState {
     audioEventsPlayed: number;
     hapticEventsPlayed: number;
     lastEvent: "placement_perfect" | "placement_landed" | "placement_miss" | "collapse_failure" | null;
-    juiceCues: Partial<Record<"drop" | "perfect" | "crunch" | "shatter" | "nearMiss" | "milestone" | "tally" | "collapse" | "finale", number>>;
+    juiceCues: Partial<Record<"drop" | "perfect" | "crunch" | "shatter" | "nearMiss" | "milestone" | "tally" | "collapse" | "whoosh" | "thunder" | "launch" | "boom", number>>;
+    musicCues: Partial<Record<"loop" | "jingle" | "duck", number>>;
+    musicMuted: boolean;
+    musicIntensity: number;
   };
   juice: {
     particles: number;
@@ -169,6 +172,9 @@ export interface PublicGameState {
     lastStamp: string;
     hitStop: number;
     slamming: boolean;
+    swaying: boolean;
+    weather: "clear" | "rain" | "snow" | "fog" | "wind" | "storm" | "aurora";
+    edgeFlashes: number;
     /** Seconds since the game over began; null while playing. */
     gameOverElapsed: number | null;
     tallyShown: number;

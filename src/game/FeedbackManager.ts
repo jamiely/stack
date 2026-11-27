@@ -1,4 +1,17 @@
+import { ChiptunePlayer } from "./chiptunePlayer";
 import { JuiceSound, type JuiceSoundName } from "./juiceSound";
+
+export type MusicCue = "loop" | "jingle" | "duck";
+
+const MUSIC_MUTED_KEY = "tower-stacker-music-muted";
+
+function readMusicMuted(): boolean {
+  try {
+    return typeof localStorage !== "undefined" && localStorage.getItem(MUSIC_MUTED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
 import { clampToneGain, type FeedbackEvent, type FeedbackPlan } from "./logic/feedback";
 
 interface AudioContextConstructor {
@@ -22,6 +35,10 @@ export interface FeedbackSnapshot {
   lastEvent: FeedbackEvent | null;
   /** Juice sounds requested (counted even when audio is locked or off, so tests can see the cue fired). */
   juiceCues: Partial<Record<JuiceSoundName, number>>;
+  /** Music cues requested (counted like juiceCues). */
+  musicCues: Partial<Record<MusicCue, number>>;
+  musicMuted: boolean;
+  musicIntensity: number;
 }
 
 export class FeedbackManager {
@@ -30,6 +47,7 @@ export class FeedbackManager {
 
   private audioContext: AudioContext | null = null;
   private juiceSound: JuiceSound | null = null;
+  private music: ChiptunePlayer | null = null;
   private audioUnlocked = false;
   private config: FeedbackConfig;
   private snapshot: FeedbackSnapshot;
@@ -49,13 +67,16 @@ export class FeedbackManager {
       hapticEventsPlayed: 0,
       lastEvent: null,
       juiceCues: {},
+      musicCues: {},
+      musicMuted: readMusicMuted(),
+      musicIntensity: 0,
     };
   }
 
   public updateConfig(nextConfig: FeedbackConfig): void {
     this.config = { ...nextConfig };
     if (!this.config.audioEnabled) {
-      this.juiceSound?.stopFinale();
+      this.music?.stop();
     }
     this.snapshot.audioEnabled = this.config.audioEnabled;
     this.snapshot.hapticsEnabled = this.config.hapticsEnabled;
@@ -90,7 +111,7 @@ export class FeedbackManager {
   }
 
   public getSnapshot(): FeedbackSnapshot {
-    return { ...this.snapshot, juiceCues: { ...this.snapshot.juiceCues } };
+    return { ...this.snapshot, juiceCues: { ...this.snapshot.juiceCues }, musicCues: { ...this.snapshot.musicCues } };
   }
 
   /** Run a juice sound when audio is on and unlocked; always record that the cue fired. */
@@ -103,8 +124,58 @@ export class FeedbackManager {
     play(this.juiceSound);
   }
 
-  public stopFinale(): void {
-    this.juiceSound?.stopFinale();
+  /** The music only plays when audio is on, unlocked, and the player has not muted it. */
+  private musicPlayer(): ChiptunePlayer | null {
+    if (!this.config.audioEnabled || this.snapshot.musicMuted || !this.audioContext || this.audioContext.state !== "running") {
+      return null;
+    }
+    this.juiceSound ??= new JuiceSound(this.audioContext);
+    this.music ??= new ChiptunePlayer(this.audioContext, this.juiceSound.out());
+    return this.music;
+  }
+
+  private countMusic(cue: MusicCue): void {
+    this.snapshot.musicCues[cue] = (this.snapshot.musicCues[cue] ?? 0) + 1;
+  }
+
+  /** Start (or keep) the background loop at an intensity. */
+  public playMusic(intensity: number): void {
+    this.snapshot.musicIntensity = intensity;
+    const player = this.musicPlayer();
+    if (!player) return;
+    player.setIntensity(intensity);
+    if (!player.playing && !player.jinglePlaying) {
+      this.countMusic("loop");
+      player.start();
+    }
+  }
+
+  public stopMusic(): void {
+    this.music?.stop();
+  }
+
+  public duckMusic(seconds: number): void {
+    this.countMusic("duck");
+    this.music?.duck(seconds);
+  }
+
+  /** The new-record victory jingle (replaces the loop until the next run). */
+  public playVictoryJingle(): void {
+    this.countMusic("jingle");
+    this.musicPlayer()?.playJingle();
+  }
+
+  public toggleMusicMuted(): boolean {
+    this.snapshot.musicMuted = !this.snapshot.musicMuted;
+    try {
+      localStorage.setItem(MUSIC_MUTED_KEY, this.snapshot.musicMuted ? "1" : "0");
+    } catch {
+      // Storage may be unavailable; the toggle still applies to this session.
+    }
+    if (this.snapshot.musicMuted) {
+      this.music?.stop();
+    }
+    return this.snapshot.musicMuted;
   }
 
   private playAudio(plan: FeedbackPlan): void {

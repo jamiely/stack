@@ -1,47 +1,22 @@
 /**
- * Layered synthesized sound for the juice pass: drop thunk, perfect chime, overhang crunch, shard
- * shatter, milestone fanfare, tally ticks and an Ode to Joy–style choir finale. Voice helpers, the
- * voice cap and the finale scheduling are adapted from Glowfall's src/audio/sound.ts.
+ * Layered synthesized sound effects for the juice pass: drop thunk, perfect chime, overhang crunch,
+ * shard shatter, milestone fanfare, tally ticks, UFO whoosh and the collapse rumble. Voice helpers and
+ * the voice cap are adapted from Glowfall's src/audio/sound.ts. Music (the chiptune loop and the
+ * new-record jingle) lives in ChiptunePlayer.
  */
 
-type Timbre = {
-  wave: OscillatorType; detune: number[]; filter: BiquadFilterType; bands: number[];
-  q: number; vibrato: number; attack: number; volume: number;
-};
-
-/** Beethoven's Ode to Joy (public domain) in C major at 120 BPM: two phrases, then a chord. */
-const FINALE = {
-  tempo: 120, tonic: 261.63, finalBeats: 3, vibratoHz: 5.4,
-  melody: [
-    [4, 0.5], [4, 0.5], [5, 0.5], [7, 0.5], [7, 0.5], [5, 0.5], [4, 0.5], [2, 0.5],
-    [0, 0.5], [0, 0.5], [2, 0.5], [4, 0.5], [4, 0.75], [2, 0.25], [2, 1],
-    [4, 0.5], [4, 0.5], [5, 0.5], [7, 0.5], [7, 0.5], [5, 0.5], [4, 0.5], [2, 0.5],
-    [0, 0.5], [0, 0.5], [2, 0.5], [4, 0.5], [2, 0.75], [0, 0.25], [0, 1],
-  ] as [number, number][],
-  chords: [[0, 4, 7], [7, 11, 14], [0, 4, 7], [7, 11, 14], [0, 4, 7], [7, 11, 14], [7, 11, 14], [0, 4, 7]],
-  choir: { wave: "sawtooth", detune: [-9, 0, 9], filter: "bandpass", bands: [800, 1150], q: 3, vibrato: 14, attack: 0.045, volume: 0.12 } satisfies Timbre,
-  strings: { wave: "sawtooth", detune: [-7, 7], filter: "lowpass", bands: [1800], q: 0.6, vibrato: 5, attack: 0.12, volume: 0.022 } satisfies Timbre,
-  brass: { wave: "square", detune: [0], filter: "lowpass", bands: [950], q: 0.7, vibrato: 0, attack: 0.055, volume: 0.018 } satisfies Timbre,
-  timpani: { wave: "sine", detune: [0], filter: "lowpass", bands: [], q: 0, vibrato: 0, attack: 0.004, volume: 0.14 } satisfies Timbre,
-  drum: { from: 95, to: 42, duration: 0.28 },
-};
-
-export const FINALE_SECONDS =
-  (FINALE.melody.reduce((beats, note) => beats + note[1], 0) + FINALE.finalBeats) * 60 / FINALE.tempo;
-
-export type JuiceSoundName = "drop" | "perfect" | "crunch" | "shatter" | "nearMiss" | "milestone" | "tally" | "collapse" | "finale";
+export type JuiceSoundName = "drop" | "perfect" | "crunch" | "shatter" | "nearMiss" | "milestone" | "tally" | "collapse" | "whoosh" | "thunder" | "launch" | "boom";
 
 export class JuiceSound {
   private master: GainNode | null = null;
   private noise: AudioBuffer | null = null;
   private voiceEnds: number[] = [];
-  private finale: { bus: GainNode; sources: Set<AudioScheduledSourceNode>; at: number; next: number; index: number; beat: number; end: number } | null = null;
-  private timer: number | null = null;
   readonly played: Partial<Record<JuiceSoundName, number>> = {};
 
   constructor(private readonly ctx: AudioContext) {}
 
-  private out(): GainNode {
+  /** Master bus (with a limiter), shared with the music. */
+  out(): GainNode {
     if (!this.master) {
       this.master = this.ctx.createGain();
       this.master.gain.value = 0.5;
@@ -199,125 +174,44 @@ export class JuiceSound {
     [1, 1.12, 1.26].forEach((ratio, i) => this.bend(pitch * ratio, pitch * ratio, 0.03, 0.05, { delay: i * 0.012, type: "triangle" }));
   }
 
+  /** The UFO swooping past the lens: a rising noise sweep, a warbling hum and a thump as it passes. */
+  whoosh(): void {
+    this.count("whoosh");
+    this.noiseBurst(0.75, 0.22, 300, 3800, 700, 0, 0.35);
+    this.bend(180, 620, 0.6, 0.07, { type: "sawtooth", formant: [500, 1600], vibrato: 120 });
+    this.bend(120, 40, 0.3, 0.3, { delay: 0.55 });
+  }
+
+  /** Thunder after a lightning flash: a crack, then a long rolling rumble. */
+  thunder(): void {
+    this.count("thunder");
+    this.noiseBurst(0.12, 0.2, 2400, 4200, 800, 0.05);
+    this.noiseBurst(2.2, 0.24, 120, 380, 60, 0.12, 0.15);
+    this.bend(70, 30, 1.8, 0.2, { delay: 0.12, attack: 0.08 });
+  }
+
+  /** A firework shell leaving the tube: a thump and a rising hiss. */
+  launch(): void {
+    this.count("launch");
+    this.bend(110, 50, 0.16, 0.2, { attack: 0.003 });
+    this.noiseBurst(0.5, 0.06, 1200, 5000, 2500, 0.02, 0.2);
+  }
+
+  /** A shell breaking, heard after its flash (delay = distance): a boom with a crackling tail. */
+  boom(delay: number, crackle: boolean): void {
+    this.count("boom");
+    this.bend(85, 28, 0.9, 0.34, { delay, attack: 0.004 });
+    this.noiseBurst(0.6, 0.22, 300, 1800, 120, delay, 0.004);
+    if (crackle) {
+      for (let i = 0; i < 9; i += 1) this.noiseBurst(0.025, 0.08, 4000, 7000, 3000, delay + 0.25 + i * 0.07);
+    }
+  }
+
   /** The tower coming down: a long low rumble with cracks. */
   collapse(): void {
     this.count("collapse");
     this.bend(90, 32, 1.4, 0.38, { attack: 0.01 });
     this.noiseBurst(1.2, 0.2, 200, 900, 80, 0, 0.05);
     [0, 0.18, 0.33, 0.52].forEach((delay) => this.noiseBurst(0.07, 0.16, 2600, 4000, 900, delay));
-  }
-
-  /** Ode to Joy on a synthesized choir with strings, brass and timpani, on its own bus outside the voice cap. */
-  playFinale(): void {
-    this.count("finale");
-    this.stopFinale();
-    const bus = this.ctx.createGain();
-    bus.gain.value = 0.85;
-    bus.connect(this.out());
-    const at = this.ctx.currentTime + 0.05;
-    this.finale = { bus, sources: new Set(), at, next: at, index: 0, beat: 0, end: at + FINALE_SECONDS };
-    this.scheduleFinale();
-    this.timer = window.setInterval(() => this.scheduleFinale(), 25);
-  }
-
-  stopFinale(): void {
-    const finale = this.finale;
-    if (this.timer !== null) {
-      window.clearInterval(this.timer);
-      this.timer = null;
-    }
-    if (!finale) return;
-    this.finale = null;
-    const now = this.ctx.currentTime;
-    finale.bus.gain.cancelScheduledValues(now);
-    finale.bus.gain.setTargetAtTime(0, now, 0.015);
-    finale.sources.forEach((source) => source.stop(now + 0.08));
-    window.setTimeout(() => finale.bus.disconnect(), 200);
-  }
-
-  get finalePlaying(): boolean {
-    return this.finale !== null;
-  }
-
-  private ensemble(frequency: number, at: number, duration: number, timbre: Timbre, to?: number): void {
-    const ctx = this.ctx;
-    const finale = this.finale;
-    if (!finale) return;
-    const end = at + duration;
-    for (const cents of timbre.detune) {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = timbre.wave;
-      osc.detune.value = cents;
-      osc.frequency.setValueAtTime(frequency, at);
-      if (to) osc.frequency.exponentialRampToValueAtTime(to, end);
-      const volume = timbre.volume / timbre.detune.length;
-      gain.gain.setValueAtTime(0.0001, at);
-      gain.gain.exponentialRampToValueAtTime(volume, at + Math.min(duration / 3, timbre.attack));
-      if (!to) gain.gain.setValueAtTime(volume, end - Math.min(0.08, duration / 3));
-      gain.gain.exponentialRampToValueAtTime(0.0001, end);
-      const filters = timbre.bands.map((band) => {
-        const filter = ctx.createBiquadFilter();
-        filter.type = timbre.filter;
-        filter.frequency.value = band;
-        filter.Q.value = timbre.q;
-        osc.connect(filter).connect(gain);
-        return filter;
-      });
-      if (!filters.length) osc.connect(gain);
-      gain.connect(finale.bus);
-      let lfo: OscillatorNode | undefined;
-      let depth: GainNode | undefined;
-      if (timbre.vibrato) {
-        lfo = ctx.createOscillator();
-        depth = ctx.createGain();
-        lfo.frequency.value = FINALE.vibratoHz;
-        depth.gain.value = timbre.vibrato;
-        lfo.connect(depth).connect(osc.detune);
-        finale.sources.add(lfo);
-        lfo.start(at);
-        lfo.stop(end);
-      }
-      finale.sources.add(osc);
-      osc.start(at);
-      osc.stop(end);
-      osc.onended = () => {
-        osc.disconnect(); gain.disconnect(); filters.forEach((f) => f.disconnect()); lfo?.disconnect(); depth?.disconnect();
-        finale.sources.delete(osc);
-        if (lfo) finale.sources.delete(lfo);
-      };
-    }
-  }
-
-  private scheduleFinale(): void {
-    const ctx = this.ctx;
-    const finale = this.finale;
-    if (!finale || ctx.state !== "running") return;
-    if (ctx.currentTime >= finale.end) {
-      this.stopFinale();
-      return;
-    }
-    const beatSeconds = 60 / FINALE.tempo;
-    while (finale.next < ctx.currentTime + 0.12 && finale.index <= FINALE.melody.length) {
-      const at = finale.next;
-      const note = FINALE.melody[finale.index];
-      const finalChord = !note;
-      const duration = (finalChord ? FINALE.finalBeats : note[1]) * beatSeconds;
-      if (at >= ctx.currentTime) {
-        this.ensemble(FINALE.tonic * 2 ** ((note?.[0] ?? 0) / 12), at, duration, FINALE.choir);
-        if (finale.beat % 2 === 0) {
-          const chord = finalChord ? [0, 4, 7] : FINALE.chords[(finale.beat / 2) % FINALE.chords.length]!;
-          for (const semitone of chord) {
-            const f = FINALE.tonic * 2 ** (semitone / 12);
-            this.ensemble(f / 2, at, finalChord ? duration : 2 * beatSeconds, FINALE.strings);
-            this.ensemble(f / 4, at, finalChord ? duration : 2 * beatSeconds, FINALE.brass);
-          }
-        }
-        if (finale.beat % 4 === 0) this.ensemble(FINALE.drum.from, at, FINALE.drum.duration, FINALE.timpani, FINALE.drum.to);
-      }
-      finale.beat += finalChord ? FINALE.finalBeats : note[1];
-      finale.index += 1;
-      finale.next = finale.at + finale.beat * beatSeconds;
-    }
   }
 }

@@ -15,7 +15,7 @@ import {
 import { comboLabel, comboTier } from "../logic/juice";
 
 /** Particle look: dust puffs grow and fade slowly, chips and shards spin and fall, confetti flutters. */
-export type ParticleKind = "dust" | "chip" | "shard" | "confetti";
+export type ParticleKind = "dust" | "chip" | "shard" | "confetti" | "spark";
 
 interface Particle {
   kind: ParticleKind;
@@ -29,9 +29,10 @@ interface Particle {
   color: Color;
 }
 
-const MAX_PARTICLES = 420;
-const GRAVITY: Record<ParticleKind, number> = { dust: -0.6, chip: 14, shard: 16, confetti: 2.6 };
-const DRAG: Record<ParticleKind, number> = { dust: 3.2, chip: 0.4, shard: 0.3, confetti: 2.2 };
+const MAX_PARTICLES = 900;
+const GRAVITY: Record<ParticleKind, number> = { dust: -0.6, chip: 14, shard: 16, confetti: 2.6, spark: 9 };
+const DRAG: Record<ParticleKind, number> = { dust: 3.2, chip: 0.4, shard: 0.3, confetti: 2.2, spark: 1.6 };
+const SPARK_COLORS = ["#fff6c8", "#ffd447", "#ff9f51"];
 const CONFETTI_COLORS = ["#ff5d8f", "#ffd447", "#4fd1ff", "#7cff6b", "#c58bff", "#ff9f51"];
 
 const hidden = new Matrix4().makeScale(0, 0, 0);
@@ -54,7 +55,7 @@ export class JuiceLayer {
   private readonly scale = new Vector3();
   private random: () => number;
   /** Telemetry for tests: what has been shown since the last reset. */
-  readonly counts = { stamps: 0, rings: 0, confetti: 0, dust: 0, chip: 0, shard: 0 };
+  readonly counts = { stamps: 0, rings: 0, confetti: 0, dust: 0, chip: 0, shard: 0, spark: 0, edgeFlashes: 0 };
   lastStamp = "";
 
   constructor(random: () => number = Math.random) {
@@ -125,21 +126,23 @@ export class JuiceLayer {
       velocity.y += (options.up ?? 1) * (0.6 + r() * 0.8);
       const color = kind === "confetti"
         ? new Color(CONFETTI_COLORS[Math.floor(r() * CONFETTI_COLORS.length)]!)
-        : new Color(options.color ?? "#ffffff");
+        : kind === "spark"
+          ? new Color(SPARK_COLORS[Math.floor(r() * SPARK_COLORS.length)]!)
+          : new Color(options.color ?? "#ffffff");
       if (kind === "dust") color.lerp(new Color("#ffffff"), 0.55);
-      const life = (options.life ?? (kind === "dust" ? 0.7 : kind === "confetti" ? 2.8 : 1.3)) * (0.7 + r() * 0.6);
+      const life = (options.life ?? (kind === "dust" ? 0.8 : kind === "confetti" ? 2.8 : kind === "spark" ? 0.45 : 1.3)) * (0.7 + r() * 0.6);
       this.particles.push({
         kind,
         position,
         velocity,
         spin: new Vector3((r() - 0.5) * 16, (r() - 0.5) * 16, (r() - 0.5) * 16),
         rotation: new Vector3(r() * 6, r() * 6, r() * 6),
-        size: (options.size ?? (kind === "dust" ? 0.32 : kind === "confetti" ? 0.22 : 0.16)) * (0.6 + r() * 0.8),
+        size: (options.size ?? (kind === "dust" ? 0.42 : kind === "confetti" ? 0.26 : kind === "spark" ? 0.09 : 0.2)) * (0.6 + r() * 0.8),
         life,
         maxLife: life,
         color,
       });
-      this.counts[kind === "confetti" ? "confetti" : kind] += 1;
+      this.counts[kind] += 1;
     }
   }
 

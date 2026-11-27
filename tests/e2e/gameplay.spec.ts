@@ -1309,7 +1309,9 @@ test("juice: drops slam with dust and cues, perfects stamp and escalate, the gam
   await run((api) => { api.setActiveOffset(12); api.stopActiveSlab(); });
   await expect.poll(async () => (await getTestState(page) as unknown as { juice: { gameOverElapsed: number | null } }).juice.gameOverElapsed).not.toBeNull();
   await run((api) => api.stepSimulation(240));
-  await expect.poll(async () => (await getTestState(page))?.feedback.juiceCues).toMatchObject({ collapse: 1, finale: 1 });
+  await expect.poll(async () => (await getTestState(page))?.feedback.juiceCues).toMatchObject({ collapse: 1 });
+  // A new top score ends on Tower Stacker's own chiptune victory jingle.
+  await expect.poll(async () => (await getTestState(page) as unknown as { feedback: { musicCues: Record<string, number> } }).feedback.musicCues.jingle).toBe(1);
   await expect(page.getByTestId("score-value")).toHaveText("6");
 
   // Restart: no leftover particles, stamp, slow motion or tally.
