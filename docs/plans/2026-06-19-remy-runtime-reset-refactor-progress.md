@@ -44,7 +44,7 @@ Passed locally on this branch after the runtime-reset extraction:
 - `npm test -- tests/unit/characterLoadRuntimeState.test.ts tests/unit/characterPlayback.test.ts tests/unit/characterSelection.test.ts tests/unit/characterAnimationManager.test.ts`
 - `npm run build`
 - `npm test`
-- `PLAYWRIGHT_HOST_PLATFORM_OVERRIDE=ubuntu24.04-x64 LD_LIBRARY_PATH=/home/hermes/.local/playwright-libs/extracted/usr/lib/x86_64-linux-gnu npm run test:e2e`
+- `PLAYWRIGHT_HOST_PLATFORM_OVERRIDE=ubuntu24.04-x64 npm run test:e2e`
 
 ## Files changed in this slice
 - `src/game/Game.ts`

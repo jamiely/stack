@@ -1,8 +1,8 @@
 # Tower Stacker
 
-Desktop-first browser and offline Electron versions of the `Tower Stacker` stacking game described in [docs/design.md](/Users/jamiely/code/stack/docs/design.md) and staged through [plan.md](/Users/jamiely/code/stack/plan.md).
+Desktop-first browser and offline Electron versions of the `Tower Stacker` stacking game described in [docs/design.md](docs/design.md) and staged through [plan.md](plan.md).
 
-Feature tracking notes live in [docs/features.md](/Users/jamiely/code/stack/docs/features.md).
+Feature tracking notes live in [docs/features.md](docs/features.md).
 
 ## Current Status
 
@@ -72,6 +72,10 @@ The dev server runs on `http://127.0.0.1:4173`.
 - Local hooks can be enabled with `git config core.hooksPath .githooks` if they are not already configured.
 - `.github/workflows/deploy-pages.yml` publishes the built site to GitHub Pages from `main` and builds with a repository-name base path so project Pages URLs resolve assets correctly.
 
+## Privacy checks
+
+Run `node scripts/privacy-check.mjs` to check tracked HEAD source for private paths, machine identities, and agent scratch. CI also runs pinned Gitleaks against fetched history. Ignored local files are not audited by the privacy check.
+
 ## Desktop Packaging
 
 Run `npm run electron:start` for the offline game or `npm run electron:dev` for hot reload.
@@ -90,6 +94,6 @@ Artifacts:
 
 For LaunchBox, use the portable executable directly, without an emulator, and pass `--fullscreen` as its command-line argument. Without it the game opens as a maximized window sized to the display; `F11` toggles fullscreen, and `Escape` returns to the launcher.
 
-`.github/workflows/release-electron.yml` builds and smokes the Windows app, uploads executables, and publishes a rolling `latest` prerelease from `main` or a versioned release from a `v*` tag.
+`.github/workflows/release-electron.yml` builds and smokes the Windows app and uploads executables. Publishing is paused pending the public-release audit. After approval, a manual dispatch with `release_approved` enabled can publish a rolling `latest` prerelease from `main` or a versioned release from a selected `v*` tag.
 
 Bundled assets use the local standard/secure `stack://app` protocol so GLTF fetches and Draco workers work offline without enabling Node integration or disabling the renderer sandbox. The smoke checks normal startup before entering deterministic test mode, which intentionally skips character preloading.

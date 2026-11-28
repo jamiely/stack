@@ -40,7 +40,7 @@ Passed locally on this branch after the debug-config helper extraction:
 - `npm test -- tests/unit/characterDebugControls.test.ts tests/unit/characterSelection.test.ts tests/unit/characterLoadCoordinator.test.ts tests/unit/characterPlacementController.test.ts`
 - `npm test`
 - `npm run build`
-- `PLAYWRIGHT_HOST_PLATFORM_OVERRIDE=ubuntu24.04-x64 LD_LIBRARY_PATH=/home/hermes/.local/playwright-libs/extracted/usr/lib/x86_64-linux-gnu npm run test:e2e`
+- `PLAYWRIGHT_HOST_PLATFORM_OVERRIDE=ubuntu24.04-x64 npm run test:e2e`
 
 ## Files changed in this slice
 - `src/game/Game.ts`

@@ -5,3 +5,23 @@ playwright-report
 test-results
 node_modules
 .ralph
+
+# Private local configuration and audit/development output
+.env
+.env.*
+!.env.example
+.agents/
+.playwright-mcp/
+coverage/
+playwright-report/
+test-results/
+dist_electron/
+dist-electron/
+*.log
+.DS_Store
+secrets/
+rclone.conf
+*.pem
+*.key
+*.p12
+*.pfx

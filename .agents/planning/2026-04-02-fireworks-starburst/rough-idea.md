@@ -1,3 +1,0 @@
-# Rough Idea
-
-fireworks starburst
