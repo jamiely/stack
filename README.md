@@ -49,6 +49,7 @@ The dev server runs on `http://127.0.0.1:4173`.
 - `npm run electron:dev`: run Vite hot reload inside Electron
 - `npm run electron:smoke`: exercise actual WebGL startup, offline model/animation/Draco loading, keyboard placement, and audio; save `dist_electron/electron-smoke.png`
 - `npm run build:electron:win`: package Windows x64 portable + NSIS executables
+- Static legal texts live only in `third-party-notices/`; Vite copies them to `dist/third-party-notices/` and electron-builder copies them outside ASAR to `resources/third-party-notices/`. The `afterExtract` hook captures both exact target Electron/Chromium notices before electron-builder removes macOS archive-root legal files; `afterPack` places them inside app resources and fails if either is missing. Character/dance provenance remains unresolved; notices do not clear publication.
 
 ## Controls
 

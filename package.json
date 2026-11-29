@@ -42,6 +42,9 @@
     "directories": {
       "output": "dist_electron"
     },
+    "afterExtract": "scripts/package-notices.mjs",
+    "afterPack": "scripts/package-notices.mjs",
+    "extraResources": [{ "from": "third-party-notices", "to": "third-party-notices" }],
     "files": [
       "dist/**/*",
       "electron/**/*",
