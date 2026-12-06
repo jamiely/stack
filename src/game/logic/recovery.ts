@@ -3,6 +3,8 @@ import type { SlabData } from "../types";
 
 export interface RecoveryState {
   rewardsEarned: number;
+  /** Milestones already paid in the current perfect streak; a broken streak starts over. */
+  streakRewards: number;
   slowdownPlacementsRemaining: number;
 }
 
@@ -22,6 +24,7 @@ export interface RecoveryResolution {
 export function createRecoveryState(): RecoveryState {
   return {
     rewardsEarned: 0,
+    streakRewards: 0,
     slowdownPlacementsRemaining: 0,
   };
 }
@@ -51,10 +54,11 @@ export function resolveRecoveryReward(
   landedSlab: SlabData,
   config: RecoveryRewardConfig,
 ): RecoveryResolution {
+  // Every `target` perfects in a row pays again, in every streak of the run.
   const milestonesReached = Math.floor(combo.current / Math.max(1, combo.target));
-  if (milestonesReached <= state.rewardsEarned) {
+  if (milestonesReached <= state.streakRewards) {
     return {
-      state,
+      state: milestonesReached < state.streakRewards ? { ...state, streakRewards: milestonesReached } : state,
       landedSlab,
       triggered: false,
     };
@@ -62,7 +66,8 @@ export function resolveRecoveryReward(
 
   return {
     state: {
-      rewardsEarned: milestonesReached,
+      rewardsEarned: state.rewardsEarned + 1,
+      streakRewards: milestonesReached,
       slowdownPlacementsRemaining: Math.max(0, Math.round(config.slowdownPlacements)),
     },
     landedSlab: {

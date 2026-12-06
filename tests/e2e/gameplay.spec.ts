@@ -344,18 +344,19 @@ test("combo milestone triggers recovery reward growth + slowdown", async ({ page
     api.setPaused(true);
     api.placeAtOffset(0.3);
 
-    for (let index = 0; index < 8; index += 1) {
+    for (let index = 0; index < 3; index += 1) {
       api.placeAtOffset(0);
     }
   });
 
-  await expect.poll(async () => (await getTestState(page))?.combo.current).toBe(8);
+  await expect.poll(async () => (await getTestState(page))?.combo.current).toBe(3);
   await expect.poll(async () => (await getTestState(page))?.combo.rewardReady).toBe(true);
   await expect.poll(async () => (await getTestState(page))?.recovery.rewardsEarned).toBe(1);
   await expect.poll(async () => (await getTestState(page))?.recovery.slowdownPlacementsRemaining).toBe(3);
   await expect.poll(async () => (await getTestState(page))?.recovery.speedMultiplier).toBeLessThan(1);
   await expect.poll(async () => (await getTestState(page))?.topDimensions?.width).toBe(7);
-  await expect(page.getByTestId("combo-value")).toHaveText("8/8");
+  await expect(page.getByTestId("combo-value")).toHaveText("3/3");
+  await expect(page.getByTestId("juice-stamp")).toHaveText("SUPER SIZE!");
 });
 
 test("keyboard and pointer input both stop slabs", async ({ page }) => {
@@ -373,8 +374,9 @@ test("keyboard and pointer input both stop slabs", async ({ page }) => {
   await page.keyboard.down("Space");
   await expect.poll(async () => (await getTestState(page))?.score).toBe(0);
 
+  // A perfect scores 1 plus its streak.
   await page.keyboard.up("Space");
-  await expect.poll(async () => (await getTestState(page))?.score).toBe(1);
+  await expect.poll(async () => (await getTestState(page))?.score).toBe(2);
 
   await page.evaluate(() => {
     const api = (window as Window & {
@@ -386,7 +388,7 @@ test("keyboard and pointer input both stop slabs", async ({ page }) => {
 
   await page.locator(".game-shell").click({ position: { x: 12, y: 12 } });
 
-  await expect.poll(async () => (await getTestState(page))?.score).toBe(2);
+  await expect.poll(async () => (await getTestState(page))?.score).toBe(5);
 });
 
 test("space or touch input restarts immediately from game over", async ({ page }) => {
@@ -796,7 +798,8 @@ test("gorilla/ufo/cloud actors are level-gated and core placement still works wh
     api?.stepSimulation(1);
   });
 
-  await expect.poll(async () => (await getTestState(page))?.score).toBe(11);
+  // Eleven perfects in a row: 2, 3, 4, 5, then 6 each (capped).
+  await expect.poll(async () => (await getTestState(page))?.score).toBe(56);
   await expect.poll(async () => (await getTestState(page))?.lastPlacementOutcome).toBe("perfect");
 
   await page.locator('input[data-debug-key="distractionsEnabled"]').evaluate((node) => {
@@ -1207,7 +1210,7 @@ test.describe("mobile touch pass", () => {
 
     await page.locator(".game-shell").tap({ position: { x: 20, y: 20 } });
 
-    await expect.poll(async () => (await getTestState(page))?.score).toBe(1);
+    await expect.poll(async () => (await getTestState(page))?.score).toBe(2);
   });
 });
 
@@ -1255,7 +1258,7 @@ test("a qualifying run enters initials with one button, saves the top-ten table,
   expect((await getTestState(page))?.gameState).toBe("game_over");
   await expect.poll(async () => (await getTestState(page))?.arcade.highScores).toEqual([
     { initials: "JLY", score: 40 },
-    { initials: "BBA", score: 4 },
+    { initials: "BBA", score: 14 },
   ]);
   await expect(page.getByTestId("high-scores")).toContainText("BBA");
   expect(await page.evaluate(() => localStorage.getItem("tower-stacker-scores"))).toContain('"BBA"');
@@ -1312,7 +1315,8 @@ test("juice: drops slam with dust and cues, perfects stamp and escalate, the gam
   await expect.poll(async () => (await getTestState(page))?.feedback.juiceCues).toMatchObject({ collapse: 1 });
   // A new top score ends on Tower Stacker's own chiptune victory jingle.
   await expect.poll(async () => (await getTestState(page) as unknown as { feedback: { musicCues: Record<string, number> } }).feedback.musicCues.jingle).toBe(1);
-  await expect(page.getByTestId("score-value")).toHaveText("6");
+  // Five perfects (2+3+4+5+6) and one trimmed drop (1).
+  await expect(page.getByTestId("score-value")).toHaveText("21");
 
   // Restart: no leftover particles, stamp, slow motion or tally.
   await run((api) => api.startGame());

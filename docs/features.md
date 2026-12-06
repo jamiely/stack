@@ -10,11 +10,11 @@ This document tracks implemented gameplay features and notable behavior decision
   - `perfect` (within tolerance, preserves target footprint)
   - `landed` (partial overlap, trims active slab)
   - `miss` (no overlap, game over)
-- Score increments on each successful placement
+- Score pays the streak: a trimmed drop scores 1, a perfect 1 plus its streak (x1 = 2, x2 = 3 … capped at 6); every drop pops its `+N` under the streak counter
 - Height display tracks only player-built floors and excludes prebuilt starting stack slabs
-- Combo HUD tracks perfect streak progress (`current/target`, default target `8`)
+- Combo HUD tracks perfect streak progress (`progress/target` toward the next reward, default target `3`)
 - Perfect hits increment combo while partial trims/misses reset it
-- Recovery reward triggers at combo milestones (default every `8` perfect hits):
+- Recovery reward (`SUPER SIZE!`) triggers at every combo milestone of every streak (default every `3` perfect hits in a row; a broken streak starts counting again), with a wide flash ring, confetti, an edge flash and a rising power-up sound:
   - applies capped slab growth toward base dimensions
   - enables temporary movement slowdown for a configurable number of floors
 - Audio + haptics feedback manager emits distinct cues for `perfect`, `landed`, and `miss` outcomes with browser-safe capability gating

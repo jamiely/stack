@@ -6,11 +6,13 @@ import {
   WINDOW_GLOW_SECONDS,
   WINDOW_WAVE_STEP_SECONDS,
   comboLabel,
+  comboProgress,
   comboSemitones,
   comboTier,
   hitStopSeconds,
   isNearMiss,
   milestoneReached,
+  placementPoints,
   sampleSlam,
   slowMoScale,
   tallyDuration,
@@ -43,6 +45,15 @@ describe("drop feel", () => {
     expect([1, 2, 3, 4, 5, 6].map(comboSemitones)).toEqual([0, 2, 4, 7, 9, 12]);
     expect(comboSemitones(0)).toBe(0);
     expect(comboSemitones(200)).toBe(19);
+  });
+
+  it("pays perfect streaks with growing points, capped, and a trim with one", () => {
+    expect(placementPoints("landed", 0)).toBe(1);
+    expect([1, 2, 3, 4, 5, 6, 20].map((combo) => placementPoints("perfect", combo))).toEqual([2, 3, 4, 5, 6, 6, 6]);
+  });
+
+  it("shows streak progress toward the next reward, reading full on the reward drop", () => {
+    expect([0, 1, 2, 3, 4, 6, 7].map((combo) => comboProgress(combo, 3))).toEqual([0, 1, 2, 3, 1, 3, 1]);
   });
 
   it("flags a barely-surviving slab as a near miss", () => {

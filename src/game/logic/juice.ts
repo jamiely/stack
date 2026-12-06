@@ -44,6 +44,21 @@ export function comboLabel(combo: number): string {
   return combo >= 2 ? `x${combo}` : "";
 }
 
+/** Most a single perfect can score: a long streak pays, but one drop never outweighs a run. */
+export const MAX_PLACEMENT_POINTS = 6;
+
+/** Points for one placement: a trimmed drop scores 1, a perfect 1 plus its streak (x1 = 2, x2 = 3 … capped). */
+export function placementPoints(outcome: "perfect" | "landed", combo: number): number {
+  if (outcome === "landed") return 1;
+  return Math.min(MAX_PLACEMENT_POINTS, 1 + Math.max(1, combo));
+}
+
+/** Streak progress toward the next reward for the HUD: 1..target, so the reward drop reads target/target. */
+export function comboProgress(combo: number, target: number): number {
+  const step = Math.max(1, Math.floor(target));
+  return combo <= 0 ? 0 : ((combo - 1) % step) + 1;
+}
+
 /** Semitone offset for the drop thunk: climbs a major pentatonic with the streak, an octave and a half at most. */
 export function comboSemitones(combo: number): number {
   const scale = [0, 2, 4, 7, 9];

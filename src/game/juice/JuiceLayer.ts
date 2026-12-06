@@ -50,6 +50,7 @@ export class JuiceLayer {
   private ringLife = 0;
   private readonly stamp: HTMLDivElement;
   private readonly combo: HTMLDivElement;
+  private readonly points: HTMLDivElement;
   private readonly matrix = new Matrix4();
   private readonly quaternion = new Quaternion();
   private readonly scale = new Vector3();
@@ -85,7 +86,10 @@ export class JuiceLayer {
     this.combo = document.createElement("div");
     this.combo.className = "juice-combo";
     this.combo.dataset.testid = "juice-combo";
-    this.overlay.append(this.stamp, this.combo);
+    this.points = document.createElement("div");
+    this.points.className = "juice-points";
+    this.points.dataset.testid = "juice-points";
+    this.overlay.append(this.stamp, this.combo, this.points);
   }
 
   setRandom(random: () => number): void {
@@ -102,6 +106,8 @@ export class JuiceLayer {
     this.stamp.textContent = "";
     this.combo.className = "juice-combo";
     this.combo.textContent = "";
+    this.points.className = "juice-points";
+    this.points.textContent = "";
     this.lastStamp = "";
     Object.keys(this.counts).forEach((key) => { this.counts[key as keyof typeof this.counts] = 0; });
   }
@@ -172,6 +178,14 @@ export class JuiceLayer {
     if (!label) return;
     void this.combo.offsetWidth;
     this.combo.className = `juice-combo juice-combo--tier${comboTier(combo)} juice-combo--bump`;
+  }
+
+  /** The points a drop scored, popping under the streak counter; bigger as they grow. */
+  showPoints(points: number): void {
+    this.points.textContent = `+${points}`;
+    this.points.className = "juice-points";
+    void this.points.offsetWidth;
+    this.points.className = `juice-points juice-points--${points >= 4 ? "big" : points >= 2 ? "bonus" : "plain"} juice-points--show`;
   }
 
   update(deltaSeconds: number): void {

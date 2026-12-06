@@ -5,7 +5,7 @@
  * new-record jingle) lives in ChiptunePlayer.
  */
 
-export type JuiceSoundName = "drop" | "perfect" | "crunch" | "shatter" | "nearMiss" | "milestone" | "tally" | "collapse" | "whoosh" | "thunder" | "launch" | "boom";
+export type JuiceSoundName = "drop" | "perfect" | "crunch" | "shatter" | "nearMiss" | "milestone" | "grow" | "tally" | "collapse" | "whoosh" | "thunder" | "launch" | "boom";
 
 export class JuiceSound {
   private master: GainNode | null = null;
@@ -165,6 +165,13 @@ export class JuiceSound {
     [1, 1.47, 2.09].forEach((ratio, i) => this.bend(98 * ratio, 96 * ratio, 1.8 - i * 0.3, 0.12 / (i + 1)));
     [0, 4, 7, 12, 16, 19, 24].forEach((n, i) => this.bend(262 * 2 ** (n / 12), 262 * 2 ** (n / 12), 0.5, 0.11, { delay: i * 0.07, type: "square", formant: [1400, 1800] }));
     for (const detune of [0.97, 1, 1.04]) this.bend(155 * detune, 230 * detune, 0.9, 0.03, { type: "sawtooth", formant: [600, 1700], vibrato: 18 });
+  }
+
+  /** Streak reward: the slab swelling back to size, a rising power-up sweep under a bright major run. */
+  grow(): void {
+    this.count("grow");
+    this.bend(180, 720, 0.45, 0.14, { type: "sawtooth", formant: [900, 2200], vibrato: 12 });
+    [0, 7, 12, 16, 19].forEach((n, i) => this.bend(523 * 2 ** (n / 12), 523 * 2 ** (n / 12), 0.3, 0.09, { delay: 0.12 + i * 0.06, type: "square", formant: [1600, 2000] }));
   }
 
   /** Score tally tick, climbing as the number counts up. */

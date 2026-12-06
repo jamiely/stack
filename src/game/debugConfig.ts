@@ -14,7 +14,7 @@ export const defaultDebugConfig: DebugConfig = {
   motionSpeed: 2.1,
   speedRamp: 0.16,
   perfectTolerance: 0.18,
-  comboTarget: 8,
+  comboTarget: 3,
   recoveryGrowthMultiplier: 1.15,
   recoverySlowdownFactor: 0.72,
   recoverySlowdownPlacements: 3,

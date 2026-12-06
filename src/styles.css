@@ -795,6 +795,33 @@ body {
   100% { opacity: 0; transform: translate(-50%, -70%) scale(0.95); }
 }
 
+/* Points a drop scored: a small +1, a growing gold +N on a perfect streak. */
+.juice-points {
+  position: absolute;
+  top: 36%;
+  left: 50%;
+  font-family: "Trebuchet MS", "Gill Sans", sans-serif;
+  font-weight: 900;
+  font-size: clamp(1.2rem, min(6vw, 4vh), 2.6rem);
+  color: #ffffff;
+  -webkit-text-stroke: 0.06em #2a1238;
+  paint-order: stroke fill;
+  opacity: 0;
+  transform: translate(-50%, -50%);
+}
+
+.juice-points--bonus { color: #fff3a8; font-size: clamp(1.5rem, min(8vw, 5vh), 3.4rem); }
+.juice-points--big { color: #ffb84d; font-size: clamp(1.8rem, min(10vw, 6vh), 4.4rem); }
+.juice-points--show { animation: juice-points 0.85s cubic-bezier(0.2, 1.5, 0.4, 1) forwards; }
+
+@keyframes juice-points {
+  0% { opacity: 0; transform: translate(-50%, -20%) scale(0.5); }
+  18% { opacity: 1; transform: translate(-50%, -50%) scale(1.25); }
+  35% { transform: translate(-50%, -55%) scale(1); }
+  70% { opacity: 1; }
+  100% { opacity: 0; transform: translate(-50%, -140%) scale(0.9); }
+}
+
 /* UFO exit: its underside rushes at the lens, fills the screen, then a flash wipes back to the game. */
 .ufo-swoop {
   --ufo-cover: 0;

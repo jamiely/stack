@@ -100,11 +100,13 @@ import {
   TALLY_DELAY_SECONDS,
   WINDOW_GLOW_SECONDS,
   WINDOW_WAVE_STEP_SECONDS,
+  comboProgress,
   comboSemitones,
   comboTier,
   hitStopSeconds,
   isNearMiss,
   milestoneReached,
+  placementPoints,
   sampleSlam,
   slowMoScale,
   tallyDuration,
@@ -2013,8 +2015,9 @@ export class Game {
     this.stackGroup.add(landedMesh);
     this.syncArchivedRepresentation();
     this.refreshIntegrityTelemetry();
-    this.score += 1;
-    this.playPlacementJuice(result, rewardedLandedSlab, landedMesh, floorsBefore);
+    const points = placementPoints(result.outcome, this.combo.current);
+    this.score += points;
+    this.playPlacementJuice(result, rewardedLandedSlab, landedMesh, floorsBefore, points, recoveryResolution.triggered);
 
     if (this.integrityTelemetry.tier === "unstable") {
       this.statusMessage = "Tower integrity is unstable. Keep stacking, or a hard miss will end the run.";
@@ -2045,6 +2048,8 @@ export class Game {
     landed: SlabData,
     landedMesh: Mesh,
     floorsBefore: number,
+    points: number,
+    rewarded: boolean,
   ): void {
     const perfect = result.outcome === "perfect";
     const combo = this.combo.current;
@@ -2139,7 +2144,18 @@ export class Game {
     if (perfect) {
       const tier = comboTier(combo);
       this.juice.flashRing(new Vector3(landed.position.x, topY + 0.02, landed.position.z), footprint * 0.75);
-      this.juice.showStamp(tier >= 3 ? "UNSTOPPABLE!" : tier >= 2 ? "AMAZING!" : "PERFECT!", tier >= 2 ? "big" : "perfect");
+      if (rewarded) {
+        // The streak reward: the slab grows back and the next floors slow down. Make it read as a prize.
+        this.juice.showStamp("SUPER SIZE!", "big");
+        this.juice.flashRing(new Vector3(landed.position.x, topY + 0.02, landed.position.z), footprint * 1.1);
+        this.juice.emit("confetti", new Vector3(landed.position.x, landed.position.y + 1, landed.position.z), {
+          count: 70, spread: new Vector3(halfW, 0.3, halfD), speed: 4.5, up: 6.5,
+        });
+        this.flashEdges(Math.max(2, tier));
+        this.feedbackManager.juice("grow", (sound) => sound.grow());
+      } else {
+        this.juice.showStamp(tier >= 3 ? "UNSTOPPABLE!" : tier >= 2 ? "AMAZING!" : "PERFECT!", tier >= 2 ? "big" : "perfect");
+      }
       if (this.windowWave) {
         // Let a running wave's floors go dark before the new wave starts.
         this.windowWave.elapsed = Number.POSITIVE_INFINITY;
@@ -2159,6 +2175,7 @@ export class Game {
       }
     }
     this.juice.showCombo(perfect ? combo : 0);
+    this.juice.showPoints(points);
 
     const floors = Math.max(0, this.landedSlabs.length - this.startingStackLevels);
     const milestone = milestoneReached(floorsBefore, floors);
@@ -4510,7 +4527,7 @@ export class Game {
     this.scoreValue.textContent = String(shownScore);
     this.hiScoreValue.textContent = String(hiScore(this.highScoreTable, shownScore));
     this.heightValue.textContent = `${Math.max(0, this.landedSlabs.length - this.startingStackLevels)} floors`;
-    this.comboValue.textContent = `${this.combo.current}/${this.combo.target}`;
+    this.comboValue.textContent = `${comboProgress(this.combo.current, this.combo.target)}/${this.combo.target}`;
     this.messageValue.textContent = this.statusMessage;
     const perf = this.getPerformanceSnapshot();
     this.perfValue.textContent = `${perf.qualityPreset.toUpperCase()} ${perf.averageFrameTimeMs.toFixed(1)}ms avg · objs ${perf.activeObjects} · slabs ${perf.visibleSlabs}/${perf.archivedSlabs}a · debris ${perf.debrisActive}/${perf.debrisPooled}p`;
