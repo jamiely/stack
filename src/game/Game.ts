@@ -2028,9 +2028,7 @@ export class Game {
           ? `Recovery reward! Slab footprint restored and speed reduced ${slowdownPercent}% for ${this.recovery.slowdownPlacementsRemaining} floors.`
           : "Recovery reward! Slab footprint restored to help you stabilize the tower.";
     } else if (result.outcome === "perfect") {
-      this.statusMessage = this.combo.rewardReady
-        ? `Combo ready at ${this.combo.current}/${this.combo.target}.`
-        : `Perfect alignment. Combo ${this.combo.current}/${this.combo.target}.`;
+      this.statusMessage = `Perfect alignment. Combo ${comboProgress(this.combo.current, this.combo.target)}/${this.combo.target}.`;
     } else {
       this.statusMessage = `Trimmed ${result.trimmedSize.toFixed(2)} units off the ${result.landedSlab.axis.toUpperCase()} axis.`;
     }
@@ -2075,8 +2073,8 @@ export class Game {
     this.towerSway = { elapsed: 0, strength: perfect ? 0.6 + Math.min(1, combo / 10) : 0.45, axis: landed.axis };
     this.bumpHud(perfect ? comboTier(combo) : 0);
     // Screen edges flash on high streaks.
-    if (perfect && combo >= 5) {
-      this.flashEdges(comboTier(combo));
+    if (perfect && (combo >= 5 || rewarded)) {
+      this.flashEdges(Math.max(rewarded ? 2 : 0, comboTier(combo)));
     }
 
     // Dust puffs out along every edge of the seam.
@@ -2151,7 +2149,6 @@ export class Game {
         this.juice.emit("confetti", new Vector3(landed.position.x, landed.position.y + 1, landed.position.z), {
           count: 70, spread: new Vector3(halfW, 0.3, halfD), speed: 4.5, up: 6.5,
         });
-        this.flashEdges(Math.max(2, tier));
         this.feedbackManager.juice("grow", (sound) => sound.grow());
       } else {
         this.juice.showStamp(tier >= 3 ? "UNSTOPPABLE!" : tier >= 2 ? "AMAZING!" : "PERFECT!", tier >= 2 ? "big" : "perfect");
@@ -2180,7 +2177,8 @@ export class Game {
     const floors = Math.max(0, this.landedSlabs.length - this.startingStackLevels);
     const milestone = milestoneReached(floorsBefore, floors);
     if (milestone !== null) {
-      this.juice.showStamp(`${milestone} FLOORS!`, "milestone");
+      // A reward drop keeps its SUPER SIZE! stamp; the milestone still zooms, bursts and plays its fanfare.
+      if (!rewarded) this.juice.showStamp(`${milestone} FLOORS!`, "milestone");
       this.milestoneZoom = 7;
       this.juice.emit("confetti", new Vector3(landed.position.x, landed.position.y + 2, landed.position.z), {
         count: 90, spread: new Vector3(halfW + 1, 0.5, halfD + 1), speed: 4.5, up: 7,
@@ -4406,6 +4404,11 @@ export class Game {
         ...this.combo,
         target: this.debugConfig.comboTarget,
         rewardReady: this.combo.current >= this.debugConfig.comboTarget,
+      };
+      // Count only the milestones the current streak has passed at the new target, so the next one still pays.
+      this.recovery = {
+        ...this.recovery,
+        streakRewards: Math.min(this.recovery.streakRewards, Math.floor(this.combo.current / this.combo.target)),
       };
     }
 

@@ -357,6 +357,16 @@ test("combo milestone triggers recovery reward growth + slowdown", async ({ page
   await expect.poll(async () => (await getTestState(page))?.topDimensions?.width).toBe(7);
   await expect(page.getByTestId("combo-value")).toHaveText("3/3");
   await expect(page.getByTestId("juice-stamp")).toHaveText("SUPER SIZE!");
+  await expect(page.getByTestId("juice-points")).toHaveText("+4");
+
+  // A broken streak starts over, and the next three in a row pay again.
+  await page.evaluate(() => {
+    const api = (window as Window & { __towerStackerTestApi?: { placeAtOffset: (offset: number) => unknown } }).__towerStackerTestApi!;
+    api.placeAtOffset(0.3);
+    for (let index = 0; index < 3; index += 1) api.placeAtOffset(0);
+  });
+  await expect.poll(async () => (await getTestState(page))?.recovery.rewardsEarned).toBe(2);
+  await expect.poll(async () => (await getTestState(page))?.feedback.juiceCues.grow).toBe(2);
 });
 
 test("keyboard and pointer input both stop slabs", async ({ page }) => {
