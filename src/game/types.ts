@@ -1,5 +1,6 @@
 import type { ModelLabState, ModelLabStatePatch } from "./debug/modelLabState";
 import type { CharacterSpatialSnapshot } from "./debug/spatialDebug";
+import type { DistractionChannel } from "./logic/distractions";
 
 export type GameState = "idle" | "playing" | "game_over";
 
@@ -335,4 +336,16 @@ export interface TestApi {
   forceReactions(): void;
   /** Y scales of the loaded yeti model and dancer roots (empty when none are loaded). */
   getReactionScales(): number[];
+  /** Launch a distraction as the debug panel's buttons do. */
+  triggerDistraction(channel: DistractionChannel): void;
+  /** Last frame's renderer.info and the shell's DOM size, for scripts/perf-bench.mjs. */
+  getRenderStats(): {
+    calls: number;
+    triangles: number;
+    textures: number;
+    geometries: number;
+    domNodes: number;
+    fireworksParticles: number;
+    weather: string;
+  };
 }

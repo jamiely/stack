@@ -31,6 +31,8 @@ export class WeatherLayer {
   private seconds = 0;
   private width = 0;
   private height = 0;
+  private cssWidth = 0;
+  private cssHeight = 0;
   mix: WeatherMix = blendWeather("clear", "clear", WEATHER_FADE_SECONDS);
   flash = 0;
 
@@ -39,6 +41,10 @@ export class WeatherLayer {
     this.canvas.className = "weather-layer";
     this.canvas.dataset.testid = "weather-layer";
     this.ctx = this.canvas.getContext("2d");
+    new ResizeObserver(([entry]) => {
+      this.cssWidth = entry?.contentRect.width ?? 0;
+      this.cssHeight = entry?.contentRect.height ?? 0;
+    }).observe(this.canvas);
     for (let i = 0; i < RAIN_COUNT; i += 1) this.drops.push({ x: random(), y: random(), speed: 1.6 + random() * 1.2, length: 0.02 + random() * 0.03 });
     for (let i = 0; i < SNOW_COUNT; i += 1) this.flakes.push({ x: random(), y: random(), speed: 0.06 + random() * 0.1, size: 1.2 + random() * 2.6, drift: random() * Math.PI * 2 });
     for (let i = 0; i < LEAF_COUNT; i += 1) this.leaves.push({ x: random(), y: random(), speed: 0.25 + random() * 0.35, spin: (random() - 0.5) * 8, angle: random() * 6, hue: 20 + random() * 30 });
@@ -78,10 +84,10 @@ export class WeatherLayer {
   }
 
   private resize(): boolean {
-    const rect = this.canvas.getBoundingClientRect();
+    // The observed size, not getBoundingClientRect: reading layout every frame forced a layout per frame.
     const scale = Math.min(1.5, window.devicePixelRatio || 1);
-    const w = Math.round(rect.width * scale);
-    const h = Math.round(rect.height * scale);
+    const w = Math.round(this.cssWidth * scale);
+    const h = Math.round(this.cssHeight * scale);
     if (w <= 0 || h <= 0) return false;
     if (w !== this.width || h !== this.height) {
       this.width = w;

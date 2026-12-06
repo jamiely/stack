@@ -49,6 +49,7 @@ The dev server runs on `http://127.0.0.1:4173`.
 - `npm run electron:dev`: run Vite hot reload inside Electron
 - `npm run electron:smoke`: exercise actual WebGL startup, offline model/animation/Draco loading, keyboard placement, and audio; save `dist_electron/electron-smoke.png`
 - `npm run build:electron:win`: package Windows x64 portable + NSIS executables
+- `node scripts/perf-bench.mjs [--runs 3] [--uncapped] [--profile] [--shots dir]` (after `npm run build`): frame-time benchmark at the cabinet's 1050x1680 over a calm stack, a storm, a UFO orbit and swoop, and the floor-20 fireworks volley; prints frame avg/p95/p99, frames over 20 ms, frame-callback CPU time, draw calls, triangles, textures and DOM size per phase. `?bench` exposes the test API on the real game (no test-mode pause or seed) for it. Benchmark when the machine is quiet: the table prints the 1-minute load
 - Static legal texts live only in `third-party-notices/`; Vite copies them to `dist/third-party-notices/` and electron-builder copies them outside ASAR to `resources/third-party-notices/`. The `afterExtract` hook captures both exact target Electron/Chromium notices before electron-builder removes macOS archive-root legal files; `afterPack` places them inside app resources and fails if either is missing. Character/dance provenance remains unresolved; notices do not clear publication.
 
 ## Controls

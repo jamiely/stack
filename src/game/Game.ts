@@ -89,6 +89,7 @@ import {
 } from "./logic/runtime";
 import { resolveFacadeStyle } from "./logic/facade";
 import { JuiceLayer } from "./juice/JuiceLayer";
+import { mergeByMaterial } from "./mergeByMaterial";
 import { UFO_SWOOP_SECONDS, sampleUfoSwoop } from "./logic/ufoSwoop";
 import { musicIntensity } from "./logic/chiptune";
 import { weatherForFloor } from "./logic/weather";
@@ -456,6 +457,10 @@ export class Game {
   private simulationPaused = false;
 
   private readonly container: HTMLDivElement;
+  /** The container's size, kept by updateMetrics on resize. */
+  private viewWidth = 0;
+  private viewHeight = 0;
+  private readonly resizeObserver = new ResizeObserver(() => this.updateMetrics());
   private readonly shell: HTMLDivElement;
   private readonly canvas: HTMLCanvasElement;
   private readonly hud: HTMLDivElement;
@@ -479,6 +484,8 @@ export class Game {
   private readonly batActor: HTMLDivElement;
   private readonly cloudLayer: HTMLDivElement;
   private readonly fireworksActor: HTMLDivElement;
+  /** Fireworks DOM nodes by entity id, reused while the entity lives. */
+  private readonly fireworkNodes = new Map<string, HTMLSpanElement>();
   private readonly tremorPulse: HTMLDivElement;
   private readonly noonFlare: HTMLDivElement;
 
@@ -789,13 +796,15 @@ export class Game {
     this.showIntroTitle();
     window.requestAnimationFrame(this.tick);
     window.addEventListener("resize", this.handleResize);
+    this.resizeObserver.observe(this.container);
     window.addEventListener("keyup", this.handleKeyUp);
     window.addEventListener("keydown", this.handleKeyDown);
     window.addEventListener("pointerup", this.handleButtonRelease);
     window.addEventListener("pointercancel", this.handleButtonRelease);
     window.addEventListener("blur", this.handleButtonRelease);
 
-    if (this.testMode.enabled) {
+    // ?bench exposes the API on the real game (scripts/perf-bench.mjs) without test mode's pauses and fixed seed.
+    if (this.testMode.enabled || new URLSearchParams(window.location.search).has("bench")) {
       window.__towerStackerTestApi = this.createTestApi();
     }
   }
@@ -2489,8 +2498,8 @@ export class Game {
       this.gorillaActor.dataset.modelVisible = "false";
     }
 
-    const width = this.container.clientWidth || window.innerWidth;
-    const height = this.container.clientHeight || window.innerHeight;
+    const width = this.viewWidth;
+    const height = this.viewHeight;
     const projected = new Vector3(pose.x, pose.y + this.yetiHeight / 2, pose.z).project(this.camera);
     const screenX = Math.min(width + 120, Math.max(-120, (projected.x * 0.5 + 0.5) * width));
     const screenY = Math.min(height + 120, Math.max(-120, (-projected.y * 0.5 + 0.5) * height));
@@ -2699,8 +2708,8 @@ export class Game {
   }
 
   private updateNoonFlarePosition(flareOpacity: number): void {
-    const width = this.container.clientWidth || window.innerWidth;
-    const height = this.container.clientHeight || window.innerHeight;
+    const width = this.viewWidth;
+    const height = this.viewHeight;
     if (width <= 0 || height <= 0) {
       return;
     }
@@ -2819,8 +2828,8 @@ export class Game {
       this.ufoExitSecondsRemaining > 0 ||
       this.ufoWasActive;
     if (shouldUpdateUfo) {
-      const width = this.container.clientWidth || window.innerWidth;
-      const height = this.container.clientHeight || window.innerHeight;
+      const width = this.viewWidth;
+      const height = this.viewHeight;
       // Actor motion must follow the simulation delta, not the previous wall-clock
       // frame duration. Slow frames (for example while CI loads the GLB) should
       // not consume the entire UFO exit animation in a single update.
@@ -2931,8 +2940,8 @@ export class Game {
     } else {
       this.batMixer?.update(Math.min(1 / 15, Math.max(0, deltaSeconds)));
       if (shouldUpdateForLod(this.distractionLod.bat, this.frameCounter, scalars.distractionUpdateStride)) {
-        const width = this.container.clientWidth || window.innerWidth;
-        const height = this.container.clientHeight || window.innerHeight;
+        const width = this.viewWidth;
+        const height = this.viewHeight;
         const topSlab = this.landedSlabs[this.landedSlabs.length - 1];
         const centerX = topSlab?.position.x ?? 0;
         const topSlabHeight = topSlab?.dimensions.height ?? this.debugConfig.slabHeight;
@@ -3004,7 +3013,7 @@ export class Game {
   }
 
   private syncUfoVisualSize(topSlab: SlabData | null): void {
-    const height = this.container.clientHeight || window.innerHeight;
+    const height = this.viewHeight;
     if (!topSlab || height <= 0) {
       this.ufoActor.style.height = "2.3rem";
       this.ufoActor.style.width = "5.4rem";
@@ -3063,8 +3072,8 @@ export class Game {
       deltaSeconds,
     });
 
-    const width = this.container.clientWidth || window.innerWidth;
-    const height = this.container.clientHeight || window.innerHeight;
+    const width = this.viewWidth;
+    const height = this.viewHeight;
 
     this.cloudState.clouds.forEach((cloud, index) => {
       const cloudNode = cloudNodes[index];
@@ -3194,6 +3203,7 @@ export class Game {
     if (!fireworksState) {
       this.fireworksActor.style.opacity = "0";
       this.fireworksActor.replaceChildren();
+      this.fireworkNodes.clear();
       return;
     }
 
@@ -3252,16 +3262,29 @@ export class Game {
       nodes.push(node);
     });
 
-    this.fireworksActor.replaceChildren(...nodes);
+    // Keep each entity's node from frame to frame: only new ones are added and gone or hidden ones removed.
+    const shown = new Set(nodes);
+    for (const [id, node] of this.fireworkNodes) {
+      if (!shown.has(node)) {
+        node.remove();
+        this.fireworkNodes.delete(id);
+      }
+    }
+    for (const node of nodes) {
+      if (!node.isConnected) this.fireworksActor.append(node);
+    }
     this.fireworksActor.style.opacity = nodes.length > 0 ? "1" : "0";
   }
 
   private applyFireworkTrail(node: HTMLElement, position: { x: number; y: number; z: number }, velocity: { x: number; y: number; z: number }, length: number): void {
     const head = new Vector3(position.x, position.y, position.z).project(this.camera);
     const tail = new Vector3(position.x - velocity.x * 0.025, position.y - velocity.y * 0.025, position.z - velocity.z * 0.025).project(this.camera);
-    const dx = (tail.x - head.x) * this.container.clientWidth / 2;
-    const dy = (head.y - tail.y) * this.container.clientHeight / 2;
-    node.style.boxShadow = Array.from({ length }, (_, i) => `${(dx * (i + 1)).toFixed(1)}px ${(dy * (i + 1)).toFixed(1)}px ${2 + i}px rgba(255,205,120,${(0.5 * (1 - i / length)).toFixed(2)})`).join(",");
+    const dx = (tail.x - head.x) * this.viewWidth / 2;
+    const dy = (head.y - tail.y) * this.viewHeight / 2;
+    // One gradient streak behind the spark (styles.css ::before), not `length` blurred box-shadows:
+    // ~200 sparks with up to 8 blurs each were the fireworks' main GPU cost.
+    node.style.setProperty("--trail-length", `${(Math.hypot(dx, dy) * length).toFixed(1)}px`);
+    node.style.setProperty("--trail-angle", `${Math.atan2(dy, dx).toFixed(3)}rad`);
   }
 
   private createFireworkEntityNode({
@@ -3275,7 +3298,14 @@ export class Game {
     shellId: string;
     stage: "shell" | "primary" | "secondary";
   }): HTMLSpanElement {
+    const pooled = this.fireworkNodes.get(entityId);
+    // A new fireworks state restarts the ids, so a reused id must also match its shell and stage.
+    if (pooled && pooled.dataset.fireworksShellId === shellId && pooled.dataset.fireworksStage === stage) {
+      return pooled;
+    }
+    pooled?.remove();
     const node = document.createElement("span");
+    this.fireworkNodes.set(entityId, node);
     node.className = `distraction-fireworks__entity distraction-fireworks__entity--${kind}`;
     if (kind === "particle") {
       node.classList.add(`distraction-fireworks__entity--${stage}`);
@@ -3289,8 +3319,8 @@ export class Game {
   }
 
   private applyFireworkEntityProjection(node: HTMLElement, position: { x: number; y: number; z: number }): boolean {
-    const width = this.container.clientWidth || window.innerWidth;
-    const height = this.container.clientHeight || window.innerHeight;
+    const width = this.viewWidth;
+    const height = this.viewHeight;
     if (width <= 0 || height <= 0) {
       return false;
     }
@@ -4262,8 +4292,11 @@ export class Game {
   }
 
   private updateMetrics(): void {
-    const width = this.container.clientWidth || window.innerWidth;
-    const height = this.container.clientHeight || window.innerHeight;
+    // Read layout once here, not per frame: the frame writes styles first, so each read forced a layout.
+    this.viewWidth = this.container.clientWidth || window.innerWidth;
+    this.viewHeight = this.container.clientHeight || window.innerHeight;
+    const width = this.viewWidth;
+    const height = this.viewHeight;
     this.camera.aspect = width / height;
     this.camera.fov = resolveResponsiveCameraFov(this.camera.aspect);
     this.camera.updateProjectionMatrix();
@@ -4783,6 +4816,16 @@ export class Game {
         this.dancerReaction = { kind: "cheer", elapsed: 0 };
         this.yetiReaction = { kind: "cheer", elapsed: 0 };
       },
+      triggerDistraction: (channel) => this.triggerDebugDistraction(channel),
+      getRenderStats: () => ({
+        calls: this.renderer?.info.render.calls ?? 0,
+        triangles: this.renderer?.info.render.triangles ?? 0,
+        textures: this.renderer?.info.memory.textures ?? 0,
+        geometries: this.renderer?.info.memory.geometries ?? 0,
+        domNodes: this.shell.getElementsByTagName("*").length,
+        fireworksParticles: this.fireworksState?.snapshot.activeParticles ?? 0,
+        weather: this.weather.weather,
+      }),
       getReactionScales: () => [
         this.gorillaModel?.scale.y,
         ...[this.remyView, this.remySecondaryView].map((view) => view?.sceneNodes.characterRoot.scale.y),
@@ -5196,6 +5239,8 @@ export class Game {
     const shutterPalette = resolveWindowShutterPalette(slab.level);
     const shutterMaterial = this.createShutterMaterial(shutterPalette);
     const windowStyle = this.getWindowStyleForSlab(slab);
+    // Built as parts, then baked into one mesh per material: a floor's windows were 100-240 draw calls.
+    const windows = new Group();
 
     this.getVisibleFaceDescriptors(slab).forEach((face) => {
       if (!shouldRenderWindowsForFace(face.span, windowStyle, windowWidth, frameThickness)) {
@@ -5240,9 +5285,13 @@ export class Game {
         const position = face.createPosition(localOffset, outDepth);
         windowGroup.position.set(position.x, position.y, position.z);
         windowGroup.rotation.y = face.rotationY;
-        mesh.add(windowGroup);
+        windows.add(windowGroup);
       });
     });
+    const merged = mergeByMaterial(windows);
+    if (merged.length > 0) {
+      mesh.add(...merged);
+    }
   }
 
   private getWindowFaceDescriptors(slab: SlabData): WindowFaceDescriptor[] {
@@ -5898,8 +5947,8 @@ export class Game {
   }
 
   private isSlabNearScreen(slab: SlabData, outsideBlocks = 2): boolean {
-    const width = this.container.clientWidth || window.innerWidth;
-    const height = this.container.clientHeight || window.innerHeight;
+    const width = this.viewWidth;
+    const height = this.viewHeight;
 
     const center = new Vector3(slab.position.x, slab.position.y, slab.position.z).project(this.camera);
     const top = new Vector3(slab.position.x, slab.position.y + slab.dimensions.height, slab.position.z).project(this.camera);
