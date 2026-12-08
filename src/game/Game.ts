@@ -1862,6 +1862,10 @@ export class Game {
     this.clearGroup(this.debrisGroup, true);
     this.clearGroup(this.collapseVoxelGroup, true);
     this.clearGroup(this.tentacleGroup, true);
+    // Archived floors are out of stackGroup, so clearing it missed them: dispose them here too.
+    this.slabMeshes.forEach((mesh) => {
+      if (!mesh.parent) this.disposeObject3DMeshes(mesh);
+    });
     this.slabMeshes = new Map<number, Mesh>();
     this.archivedLevelSet = new Set<number>();
     this.archivedChunkCount = 0;
