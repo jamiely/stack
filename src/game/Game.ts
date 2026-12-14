@@ -156,6 +156,7 @@ import {
 } from "./logic/remy";
 import { applyPlacementRecoveryTick, createRecoveryState, getRecoverySpeedMultiplier, resolveRecoveryReward } from "./logic/recovery";
 import { createComboState, updateComboState } from "./logic/streak";
+import { resolvePlacementCelebration } from "./logic/placementCelebration";
 import { createInitialStack, getTravelSpeed, resolvePlacement, spawnActiveSlab } from "./logic/stack";
 import type { RecoveryState } from "./logic/recovery";
 import type { ComboState } from "./logic/streak";
@@ -361,6 +362,7 @@ const DAY_NIGHT_STAR_MAX_OPACITY = 1;
 const DAY_NIGHT_NOON_FLARE_MAX_OPACITY = 0.92;
 const STARTUP_CAMERA_LIFT_FADE_FLOORS = 10;
 const PLACEMENT_SHAKE_DURATION_SECONDS = 0.16;
+const PLACEMENT_CELEBRATION_DURATION_MS = 1800;
 const COLLAPSE_VOXEL_SIZE = 0.38;
 const COLLAPSE_VOXEL_LIFETIME_SECONDS = 2.2;
 const COLLAPSE_VOXEL_MAX_COUNT = 2200;
@@ -407,6 +409,9 @@ export class Game {
   private readonly comboValue: HTMLSpanElement;
   private readonly messageValue: HTMLSpanElement;
   private readonly perfValue: HTMLSpanElement;
+  private readonly placementCelebration: HTMLDivElement;
+  private readonly placementCelebrationPrimary: HTMLSpanElement;
+  private readonly placementCelebrationSecondary: HTMLSpanElement;
   private readonly overlayTitle: HTMLHeadingElement;
   private readonly overlayBody: HTMLParagraphElement;
   private readonly primaryButton: HTMLButtonElement;
@@ -550,6 +555,8 @@ export class Game {
   private statusMessage = "Line up the moving slab and keep the tower alive.";
   private introExitTimeoutId: number | null = null;
   private introHideTimeoutId: number | null = null;
+  private placementCelebrationTimeoutId: number | null = null;
+  private placementCelebrationSequence = 0;
   private readonly windowTexture = this.createWindowTexture();
   private readonly eavesTexture = this.createEavesTexture();
   private readonly weatheringTexture = this.createWeatheringTexture();
@@ -627,6 +634,10 @@ export class Game {
     this.perfValue = document.createElement("span");
     this.perfValue.className = "hud__message hud__message--compact";
     this.perfValue.dataset.testid = "perf-message";
+
+    this.placementCelebration = document.createElement("div");
+    this.placementCelebrationPrimary = document.createElement("span");
+    this.placementCelebrationSecondary = document.createElement("span");
 
     this.overlayTitle = document.createElement("h1");
     this.overlayTitle.dataset.testid = "overlay-title";
@@ -767,6 +778,24 @@ export class Game {
     }
     overlay.append(actions);
 
+    this.placementCelebration.className = "placement-celebration";
+    this.placementCelebration.dataset.testid = "placement-celebration";
+    this.placementCelebration.dataset.kind = "none";
+    this.placementCelebration.dataset.eventId = "0";
+    this.placementCelebration.setAttribute("role", "status");
+    this.placementCelebration.setAttribute("aria-live", "polite");
+    this.placementCelebration.setAttribute("aria-atomic", "true");
+
+    const placementCelebrationCard = document.createElement("div");
+    placementCelebrationCard.className = "placement-celebration__card";
+
+    this.placementCelebrationPrimary.className = "placement-celebration__primary";
+    this.placementCelebrationPrimary.dataset.testid = "placement-celebration-primary";
+    this.placementCelebrationSecondary.className = "placement-celebration__secondary";
+    this.placementCelebrationSecondary.dataset.testid = "placement-celebration-secondary";
+    placementCelebrationCard.append(this.placementCelebrationPrimary, this.placementCelebrationSecondary);
+    this.placementCelebration.append(placementCelebrationCard);
+
     this.introTitle.className = "intro-title";
     this.introTitle.dataset.testid = "intro-title";
     this.introTitle.textContent = "Tower stacker";
@@ -775,7 +804,7 @@ export class Game {
     this.debugPanel.dataset.testid = "debug-panel";
     this.debugPanel.append(this.createDebugControls());
 
-    this.hud.append(topbar, overlay);
+    this.hud.append(topbar, this.placementCelebration, overlay);
     if (this.debugEnabled) {
       this.hud.append(this.debugPanel);
     }
@@ -1474,6 +1503,53 @@ export class Game {
     }, 750);
   }
 
+  private presentPlacementCelebration(outcome: TrimResult["outcome"] | null, recoveryTriggered: boolean): void {
+    const presentation = resolvePlacementCelebration(outcome, this.combo.current, recoveryTriggered);
+    if (!presentation) {
+      this.clearPlacementCelebration();
+      return;
+    }
+
+    if (this.placementCelebrationTimeoutId !== null) {
+      window.clearTimeout(this.placementCelebrationTimeoutId);
+      this.placementCelebrationTimeoutId = null;
+    }
+
+    this.placementCelebration.classList.remove("placement-celebration--active");
+    this.placementCelebration.dataset.kind = presentation.kind;
+    this.placementCelebration.dataset.eventId = String(++this.placementCelebrationSequence);
+    this.placementCelebrationPrimary.textContent = presentation.primary;
+    this.placementCelebrationSecondary.textContent = presentation.secondary ?? "";
+    this.placementCelebrationSecondary.hidden = presentation.secondary === null;
+
+    // Commit the class removal so identical consecutive perfects restart the animation.
+    void this.placementCelebration.offsetWidth;
+    this.placementCelebration.classList.add("placement-celebration--active");
+
+    this.placementCelebrationTimeoutId = window.setTimeout(() => {
+      this.placementCelebrationTimeoutId = null;
+      this.clearPlacementCelebration();
+    }, PLACEMENT_CELEBRATION_DURATION_MS);
+  }
+
+  private clearPlacementCelebration(resetSequence = false): void {
+    if (this.placementCelebrationTimeoutId !== null) {
+      window.clearTimeout(this.placementCelebrationTimeoutId);
+      this.placementCelebrationTimeoutId = null;
+    }
+
+    if (resetSequence) {
+      this.placementCelebrationSequence = 0;
+    }
+
+    this.placementCelebration.classList.remove("placement-celebration--active");
+    this.placementCelebration.dataset.kind = "none";
+    this.placementCelebration.dataset.eventId = String(this.placementCelebrationSequence);
+    this.placementCelebrationPrimary.textContent = "";
+    this.placementCelebrationSecondary.textContent = "";
+    this.placementCelebrationSecondary.hidden = true;
+  }
+
   private returnToTitle(): void {
     this.gameState = "idle";
     this.statusMessage = "Adjust the starting stack or timing window, then start a new run.";
@@ -1513,6 +1589,7 @@ export class Game {
   private resetWorld(): void {
     this.characterAnimationManager.disposeAll();
     this.resetRemyRuntimeHandles();
+    this.clearPlacementCelebration(true);
     this.lastFrameTime = 0;
     this.simulationElapsedSeconds = 0;
     this.score = 0;
@@ -1664,6 +1741,7 @@ export class Game {
       this.oscillation = null;
       this.lastPlacementOutcome = result.outcome;
       this.combo = updateComboState(this.combo, result.outcome);
+      this.presentPlacementCelebration(result.outcome, false);
       this.feedbackManager.play(getPlacementFeedbackPlan(result.outcome));
       this.beginCollapseSequence("miss", missOffset, supplementalBurstSlabs);
       this.gameState = "game_over";
@@ -1694,6 +1772,7 @@ export class Game {
 
     this.recovery = recoveryResolution.state;
     const rewardedLandedSlab = recoveryResolution.landedSlab;
+    this.presentPlacementCelebration(result.outcome, recoveryResolution.triggered);
 
     this.triggerImpactPulse(result.outcome === "perfect" ? 0.25 : 0.18);
     this.triggerPlacementShake();

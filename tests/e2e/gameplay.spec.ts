@@ -316,6 +316,87 @@ test("scripted placement sequence is deterministic across runs", async ({ page }
   expect(first).toEqual(second);
 });
 
+test("perfect celebration retriggers, promotes recovery, and clears on trim/miss/restart", async ({ page }) => {
+  await page.goto("/?test&paused=1&seed=42");
+
+  const celebration = page.getByTestId("placement-celebration");
+  const primary = page.getByTestId("placement-celebration-primary");
+  const secondary = page.getByTestId("placement-celebration-secondary");
+
+  await expect(page.getByTestId("debug-panel")).toHaveCount(0);
+  await expect(celebration).toHaveAttribute("aria-live", "polite");
+  await expect(celebration).toHaveAttribute("data-kind", "none");
+  await expect(celebration).toHaveText("");
+
+  await page.evaluate(() => {
+    window.__towerStackerTestApi?.placeAtOffset(0);
+  });
+
+  await expect(celebration).toHaveAttribute("data-kind", "perfect");
+  await expect(celebration).toHaveAttribute("data-event-id", "1");
+  await expect(celebration).toHaveCSS("pointer-events", "none");
+  await expect(primary).toHaveText("PERFECT!");
+  await expect(secondary).toBeHidden();
+
+  await page.evaluate(() => {
+    window.__towerStackerTestApi?.placeAtOffset(0);
+  });
+
+  await expect(celebration).toHaveAttribute("data-kind", "perfect");
+  await expect(celebration).toHaveAttribute("data-event-id", "2");
+  await expect(primary).toHaveText("PERFECT!");
+  await expect(secondary).toHaveText("2× STREAK");
+
+  await page.evaluate(() => {
+    window.__towerStackerTestApi?.placeAtOffset(0.4);
+  });
+
+  await expect(celebration).toHaveAttribute("data-kind", "none");
+  await expect(celebration).toHaveText("");
+
+  await page.evaluate(() => {
+    const api = window.__towerStackerTestApi;
+    api?.restartGame();
+    for (let index = 0; index < 8; index += 1) {
+      api?.placeAtOffset(0);
+    }
+  });
+
+  await expect(celebration).toHaveAttribute("data-kind", "recovery");
+  await expect(primary).toHaveText("8× COMBO!");
+  await expect(secondary).toHaveText("TOWER RECOVERED");
+
+  await page.evaluate(() => {
+    window.__towerStackerTestApi?.placeAtOffset(10);
+  });
+
+  await expect(celebration).toHaveAttribute("data-kind", "none");
+  await expect(celebration).toHaveText("");
+
+  await page.evaluate(() => {
+    window.__towerStackerTestApi?.restartGame();
+  });
+
+  await expect(celebration).toHaveAttribute("data-event-id", "0");
+  await expect(celebration).toHaveAttribute("data-kind", "none");
+  await expect(celebration).toHaveText("");
+});
+
+test("placement celebration respects reduced-motion preference", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/?test&paused=1");
+
+  await page.evaluate(() => {
+    window.__towerStackerTestApi?.placeAtOffset(0);
+  });
+
+  const celebration = page.getByTestId("placement-celebration");
+  const card = celebration.locator(".placement-celebration__card");
+  await expect(celebration).toHaveAttribute("data-kind", "perfect");
+  await expect(card).toHaveCSS("animation-name", "none");
+  await expect(card).toHaveCSS("opacity", "1");
+});
+
 test("combo milestone triggers recovery reward growth + slowdown", async ({ page }) => {
   await page.goto("/?test&paused=0&seed=42");
 

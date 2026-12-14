@@ -14,6 +14,7 @@ This document tracks implemented gameplay features and notable behavior decision
 - Height display tracks only player-built floors and excludes prebuilt starting stack slabs
 - Combo HUD tracks perfect streak progress (`current/target`, default target `8`)
 - Perfect hits increment combo while partial trims/misses reset it
+- Every perfect hit presents a centered, pointer-transparent `PERFECT!` celebration to normal players; consecutive hits add `N× STREAK`, while a recovery milestone uses the stronger `N× COMBO!` / `TOWER RECOVERED` presentation. The event has stable `data-testid`/`data-kind` hooks, retriggers for back-to-back perfects, clears on trim/miss/reset/restart, uses `aria-live="polite"`, and removes its animation under `prefers-reduced-motion: reduce`.
 - Recovery reward triggers at combo milestones (default every `8` perfect hits):
   - applies capped slab growth toward base dimensions
   - enables temporary movement slowdown for a configurable number of floors
@@ -35,6 +36,7 @@ This document tracks implemented gameplay features and notable behavior decision
 - Camera follows landed tower height (instead of the just-spawned active slab) with configurable distance/lerp plus a tunable framing offset, frame-rate-independent damping, and a smoothed look target so post-placement climbs feel fluid even during frame-time spikes; startup framing applies a short-lived lift so the initial stack starts lower in the viewport and then eases toward normal framing as floors are added, and `Camera Height` now adjusts eye elevation independently from the focal-point `Camera Y` offset
 - Portrait mobile viewports (aspect ratio `<= 0.75`) add six units of camera pullback, using effective distance 18 with the default tuning, while desktop and landscape viewports retain the default distance 12
 - Successful placements trigger a brief impact flash pulse plus a configurable camera shake burst (`Placement Shake` debug control); tremor pulses include a subtle vertical camera component
+- Perfect-placement presentation is a DOM HUD side effect driven by a pure presentation-state helper; it does not alter placement, trimming, combo/recovery thresholds, difficulty, or fireworks simulation behavior
 - Active distraction channels drive visible actors (gorilla, Three.js UFO and animated bat models with CSS fallbacks, cloud layer, fireworks), contrast wash intensity, and camera tremor pulse effects; cloud rendering is world-projected so vertical cloud position tracks world space instead of appearing pinned to screen coordinates, and the cloud adapter maps deterministic lane/variant metadata to rounded-lobe silhouettes with subtle front/back depth styling.
 - The runtime debug panel has an accessible `Hide debug` / `Show debug` control so debug mode remains usable on mobile without permanently covering the playfield.
 - Fireworks rendering now uses a simulation-to-DOM adapter (`.distraction-fireworks__entity`) that stamps deterministic metadata (`data-fireworks-kind`, `data-fireworks-entity-id`, `data-fireworks-shell-id`, `data-fireworks-stage`) for shell/particle lifecycle assertions, guarantees expired entities are removed from the layer, and spawns each launch slightly above the current tower top in world space (captured at launch time)
@@ -126,6 +128,7 @@ Runtime tuning panel includes:
   - Runtime debug-speed tuning affecting active slab movement
   - Scripted deterministic placement sequences via test API
   - Combo milestone sequence triggering recovery growth + slowdown with HUD + test-state verification
+  - Normal-player Perfect/streak overlay retriggering, recovery promotion, trim/miss/restart cleanup, stable event metadata, pointer transparency, polite live-region semantics, and reduced-motion fallback
   - Debug streak/recovery tuning changing runtime reward behavior
   - Audio/haptics toggle gating for runtime feedback emission
   - Distraction framework level-gating + runtime global toggle behavior
