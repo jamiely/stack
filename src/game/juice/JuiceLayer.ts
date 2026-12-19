@@ -102,13 +102,11 @@ export class JuiceLayer {
     this.mesh.instanceMatrix.needsUpdate = true;
     this.ringLife = 0;
     this.ring.visible = false;
-    this.stamp.className = "juice-stamp";
-    this.stamp.textContent = "";
+    this.clearStamp();
     this.combo.className = "juice-combo";
     this.combo.textContent = "";
     this.points.className = "juice-points";
     this.points.textContent = "";
-    this.lastStamp = "";
     Object.keys(this.counts).forEach((key) => { this.counts[key as keyof typeof this.counts] = 0; });
   }
 
@@ -168,6 +166,13 @@ export class JuiceLayer {
     this.stamp.className = `juice-stamp juice-stamp--${tier} juice-stamp--show`;
     this.lastStamp = text;
     this.counts.stamps += 1;
+  }
+
+  /** Wipes a lingering stamp, e.g. a PERFECT! still animating when the next drop breaks the streak. */
+  clearStamp(): void {
+    this.stamp.className = "juice-stamp";
+    this.stamp.textContent = "";
+    this.lastStamp = "";
   }
 
   /** The streak counter: grows and shakes harder with each tier; hidden below x2. */

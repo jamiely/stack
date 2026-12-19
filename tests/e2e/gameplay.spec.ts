@@ -1366,3 +1366,42 @@ test("juice: a second drop inside the squash restores the first slab exactly, an
   if (scales.during.length > 0) expect(scales.during.some((value) => value !== 1)).toBe(true);
   expect(scales.after.every((value) => value === 1)).toBe(true);
 });
+
+test("juice: a trimmed drop right after a perfect clears the lingering streak stamp", async ({ page }) => {
+  await page.goto("/?test&seed=7");
+  type Api = { startGame: () => void; placeAtOffset: (offset: number) => unknown; getState: () => E2EState };
+  const outcomes = await page.evaluate(() => {
+    const api = (window as Window & { __towerStackerTestApi?: Api }).__towerStackerTestApi!;
+    api.startGame();
+    api.placeAtOffset(0);
+    const first = api.getState().lastPlacementOutcome;
+    // A quick second drop lands inside the 1.1 s stamp animation and trims (not a near miss).
+    api.placeAtOffset(1.2);
+    const after = api.getState();
+    return { first, second: after.lastPlacementOutcome, combo: after.combo.current, lastStamp: after.juice.lastStamp };
+  });
+  // The test state must agree with the DOM: no stale "PERFECT!" left in lastStamp either.
+  expect(outcomes).toEqual({ first: "perfect", second: "landed", combo: 0, lastStamp: "" });
+  // The streak just broke: "PERFECT!" must not keep praising the trimmed drop.
+  await expect(page.getByTestId("juice-stamp")).toHaveText("");
+  await expect(page.getByTestId("juice-stamp")).not.toHaveClass(/juice-stamp--show/);
+  await expect(page.getByTestId("juice-points")).toHaveText("+1");
+});
+
+test("juice: a near miss right after a perfect still stamps CLOSE ONE!", async ({ page }) => {
+  await page.goto("/?test&seed=7");
+  type Api = { startGame: () => void; placeAtOffset: (offset: number) => unknown; getState: () => E2EState };
+  const outcomes = await page.evaluate(() => {
+    const api = (window as Window & { __towerStackerTestApi?: Api }).__towerStackerTestApi!;
+    api.startGame();
+    api.placeAtOffset(0);
+    const first = { outcome: api.getState().lastPlacementOutcome, stamp: api.getState().juice.lastStamp };
+    // Keeps 1.4 of the 7-wide slab (20%), inside the near-miss ratio: clearing the stale PERFECT! must not eat it.
+    api.placeAtOffset(5.6);
+    const after = api.getState();
+    return { first, second: after.lastPlacementOutcome, combo: after.combo.current, lastStamp: after.juice.lastStamp };
+  });
+  expect(outcomes).toEqual({ first: { outcome: "perfect", stamp: "PERFECT!" }, second: "landed", combo: 0, lastStamp: "CLOSE ONE!" });
+  await expect(page.getByTestId("juice-stamp")).toHaveText("CLOSE ONE!");
+  await expect(page.getByTestId("juice-stamp")).toHaveClass(/juice-stamp--show/);
+});

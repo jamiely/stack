@@ -2120,6 +2120,9 @@ export class Game {
       this.feedbackManager.juice("perfect", (sound) => sound.perfect(semitones));
     }
 
+    // A trimmed drop broke the streak: a stamp still animating from the last perfect must not praise it.
+    if (!perfect) this.juice.clearStamp();
+
     if (result.debrisSlab) {
       // Chips fly from the cut edge; the overhang itself tumbles off (see spawnDebris).
       const debris = result.debrisSlab;
