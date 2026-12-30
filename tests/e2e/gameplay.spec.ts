@@ -1405,3 +1405,39 @@ test("juice: a near miss right after a perfect still stamps CLOSE ONE!", async (
   await expect(page.getByTestId("juice-stamp")).toHaveText("CLOSE ONE!");
   await expect(page.getByTestId("juice-stamp")).toHaveClass(/juice-stamp--show/);
 });
+
+test("juice: a hard miss right after a perfect clears the lingering streak stamp", async ({ page }) => {
+  await page.goto("/?test&seed=7");
+  type Api = { startGame: () => void; placeAtOffset: (offset: number) => unknown; stepSimulation: (steps?: number) => void; getState: () => E2EState };
+  const outcomes = await page.evaluate(() => {
+    const api = (window as Window & { __towerStackerTestApi?: Api }).__towerStackerTestApi!;
+    api.startGame();
+    api.placeAtOffset(0);
+    const first = { outcome: api.getState().lastPlacementOutcome, stamp: api.getState().juice.lastStamp };
+    // A full miss (beyond the whole slab) collapses the tower while the streak stamp is still animating.
+    api.placeAtOffset(9);
+    const after = api.getState();
+    return {
+      first,
+      second: after.lastPlacementOutcome,
+      gameState: after.gameState,
+      lastStamp: after.juice.lastStamp,
+    };
+  });
+  expect(outcomes).toEqual({
+    first: { outcome: "perfect", stamp: "PERFECT!" },
+    second: "miss",
+    gameState: "game_over",
+    lastStamp: "",
+  });
+  // The collapse must not play under a still-praising stamp from the streak it ended.
+  await expect(page.getByTestId("juice-stamp")).toHaveText("");
+  await expect(page.getByTestId("juice-stamp")).not.toHaveClass(/juice-stamp--show/);
+  // Clearing the streak stamp must not swallow the record finale stamp once the tally lands.
+  await page.evaluate(() => {
+    (window as Window & { __towerStackerTestApi?: Api }).__towerStackerTestApi!.stepSimulation(240);
+  });
+  await expect.poll(async () => {
+    return await page.evaluate(() => (window as Window & { __towerStackerTestApi?: Api }).__towerStackerTestApi!.getState().juice.lastStamp);
+  }).toBe("NEW RECORD!");
+});

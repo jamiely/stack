@@ -2214,6 +2214,8 @@ export class Game {
     this.hitStopRemaining = 0.08;
     this.cameraKick = 1.4;
     this.juice.showCombo(0);
+    // The collapse ended the streak: no stamp from the last perfect may keep praising it.
+    this.juice.clearStamp();
     this.feedbackManager.stopMusic();
     this.feedbackManager.juice("collapse", (sound) => sound.collapse());
     // A new top score gets the record celebration and the victory jingle once the tally lands.
